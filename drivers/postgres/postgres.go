@@ -763,13 +763,13 @@ func parseFK(def string) (_ []string, _ string, _ []string, err error) {
 	}
 	strColumns := []string{}
 	for _, c := range strings.Split(result[0][1], ", ") {
-		column := strings.TrimPrefix(strings.ReplaceAll(c, `"`, ""), "PERIOD ")
+		column := strings.ReplaceAll(strings.TrimPrefix(c, "PERIOD "), `"`, "")
 		strColumns = append(strColumns, column)
 	}
 	strParentTable := strings.ReplaceAll(result[0][2], `"`, "")
 	strParentColumns := []string{}
 	for _, c := range strings.Split(result[0][3], ", ") {
-		column := strings.TrimPrefix(strings.ReplaceAll(c, `"`, ""), "PERIOD ")
+		column := strings.ReplaceAll(strings.TrimPrefix(c, "PERIOD "), `"`, "")
 		strParentColumns = append(strParentColumns, column)
 	}
 	return strColumns, strParentTable, strParentColumns, nil
