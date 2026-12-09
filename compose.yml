@@ -18,6 +18,15 @@ services:
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=pgpass
       - POSTGRES_DB=testdb
+  postgres18:
+    image: postgres:18
+    restart: always
+    ports:
+      - "55418:5432"
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=pgpass
+      - POSTGRES_DB=testdb
   mysql56:
     image: mysql:5.6
     platform: linux/amd64

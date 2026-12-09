@@ -248,3 +248,58 @@ func TestAnalyzeConstraintReferencedTable(t *testing.T) {
 		})
 	}
 }
+
+func TestAnalyzeTemporalForeignKey(t *testing.T) {
+	db18, err := dburl.Open("pg://postgres:pgpass@localhost:55418/testdb?sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db18.Close()
+
+	driver := New(db18)
+	sc := &schema.Schema{Name: "testdb"}
+	if err := driver.Analyze(sc); err != nil {
+		t.Fatal(err)
+	}
+
+	child, err := sc.FindTableByName("reservations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, err := sc.FindTableByName("rooms")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var rel *schema.Relation
+	for _, r := range sc.Relations {
+		if r.Def != "" && r.Table == child && r.ParentTable == parent {
+			rel = r
+		}
+	}
+	if rel == nil {
+		t.Fatal("relation from reservations to rooms not found")
+	}
+
+	var gotCols []string
+	for _, c := range rel.Columns {
+		gotCols = append(gotCols, c.Name)
+		if want, err := child.FindColumnByName(c.Name); err != nil || want != c {
+			t.Errorf("relation column %q is not a column of %s", c.Name, child.Name)
+		}
+	}
+	if diff := cmp.Diff(gotCols, []string{"room_id", "during"}); diff != "" {
+		t.Error(diff)
+	}
+
+	var gotParentCols []string
+	for _, c := range rel.ParentColumns {
+		gotParentCols = append(gotParentCols, c.Name)
+		if want, err := parent.FindColumnByName(c.Name); err != nil || want != c {
+			t.Errorf("relation parent column %q is not a column of %s", c.Name, parent.Name)
+		}
+	}
+	if diff := cmp.Diff(gotParentCols, []string{"id", "valid_at"}); diff != "" {
+		t.Error(diff)
+	}
+}
