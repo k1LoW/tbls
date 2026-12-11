@@ -282,6 +282,8 @@ ORDER BY trig.oid
 				column.Default = columnDefaultOrGenerated
 			case "s":
 				column.ExtraDef = fmt.Sprintf("GENERATED ALWAYS AS %s STORED", columnDefaultOrGenerated.String)
+			case "v":
+				column.ExtraDef = fmt.Sprintf("GENERATED ALWAYS AS %s VIRTUAL", columnDefaultOrGenerated.String)
 			default:
 				return fmt.Errorf("unsupported pg_attribute.attrgenerated '%s'", attrgenerated.String)
 			}

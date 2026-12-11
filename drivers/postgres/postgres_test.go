@@ -249,6 +249,44 @@ func TestAnalyzeConstraintReferencedTable(t *testing.T) {
 	}
 }
 
+func TestAnalyzeVirtualGeneratedColumn(t *testing.T) {
+	db18, err := dburl.Open("pg://postgres:pgpass@localhost:55418/testdb?sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db18.Close() })
+
+	if _, err := db18.Exec(`CREATE TABLE tbls_virtual_generated_column (
+		base int, derived int GENERATED ALWAYS AS (base + 1) VIRTUAL
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := db18.Exec(`DROP TABLE tbls_virtual_generated_column`); err != nil {
+			t.Error(err)
+		}
+	})
+
+	sc := &schema.Schema{Name: "testdb"}
+	if err := New(db18).Analyze(sc); err != nil {
+		t.Fatal(err)
+	}
+	tbl, err := sc.FindTableByName("public.tbls_virtual_generated_column")
+	if err != nil {
+		t.Fatal(err)
+	}
+	col, err := tbl.FindColumnByName("derived")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "GENERATED ALWAYS AS (base + 1) VIRTUAL"; col.ExtraDef != want {
+		t.Errorf("got %q, want %q", col.ExtraDef, want)
+	}
+	if col.Default.Valid {
+		t.Errorf("generated column has an ordinary default: %v", col.Default)
+	}
+}
+
 func TestAnalyzeTemporalForeignKey(t *testing.T) {
 	db18, err := dburl.Open("pg://postgres:pgpass@localhost:55418/testdb?sslmode=disable")
 	if err != nil {
