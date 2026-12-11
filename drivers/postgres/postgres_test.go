@@ -249,6 +249,53 @@ func TestAnalyzeConstraintReferencedTable(t *testing.T) {
 	}
 }
 
+func TestAnalyzeForeignKeyWithQuotedIdentifiers(t *testing.T) {
+	if _, err := db.Exec(`
+		CREATE TABLE "tbls fk parent" (
+			a int, "b, key" int, PRIMARY KEY ("b, key", a)
+		);
+		CREATE TABLE tbls_fk_child (
+			"a""ref" int, b int,
+			FOREIGN KEY (b, "a""ref") REFERENCES "tbls fk parent" ("b, key", a)
+		);
+	`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := db.Exec(`DROP TABLE tbls_fk_child, "tbls fk parent"`); err != nil {
+			t.Error(err)
+		}
+	})
+
+	sc := &schema.Schema{Name: "testdb"}
+	if err := New(db).Analyze(sc); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range sc.Relations {
+		if rel.Table.Name != "public.tbls_fk_child" {
+			continue
+		}
+		if got, want := rel.ParentTable.Name, "public.tbls fk parent"; got != want {
+			t.Errorf("parent table: got %q, want %q", got, want)
+		}
+		var cols, parentCols []string
+		for _, c := range rel.Columns {
+			cols = append(cols, c.Name)
+		}
+		for _, c := range rel.ParentColumns {
+			parentCols = append(parentCols, c.Name)
+		}
+		if diff := cmp.Diff([]string{"b", `a"ref`}, cols); diff != "" {
+			t.Errorf("child columns (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff([]string{"b, key", "a"}, parentCols); diff != "" {
+			t.Errorf("parent columns (-want +got):\n%s", diff)
+		}
+		return
+	}
+	t.Fatal("foreign key from public.tbls_fk_child not found")
+}
+
 func TestAnalyzeTemporalForeignKey(t *testing.T) {
 	db18, err := dburl.Open("pg://postgres:pgpass@localhost:55418/testdb?sslmode=disable")
 	if err != nil {
