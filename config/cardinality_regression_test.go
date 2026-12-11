@@ -6,6 +6,41 @@ import (
 	"github.com/k1LoW/tbls/schema"
 )
 
+func TestModifySchemaChildCardinality(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		constraint schema.Constraint
+		want       schema.Cardinality
+	}{
+		{"unique_subset", schema.Constraint{Type: "UNIQUE", Def: "UNIQUE (a)", Columns: []string{"a"}}, schema.ZeroOrOne},
+		{"clickhouse_sorting_key_subset", schema.Constraint{Type: "PRIMARY KEY", Def: "PRIMARY KEY (b)", Columns: []string{"b"}}, schema.ZeroOrMore},
+		{"full_primary_key", schema.Constraint{Type: "PRIMARY KEY", Def: "PRIMARY KEY (a, b)", Columns: []string{"a", "b"}}, schema.ZeroOrOne},
+		{"reordered_key", schema.Constraint{Type: "UNIQUE", Def: "UNIQUE (b, a)", Columns: []string{"b", "a"}}, schema.ZeroOrOne},
+		{"definition_only_full_key", schema.Constraint{Def: "UNIQUE (a, b)", Columns: []string{"a", "b"}}, schema.ZeroOrOne},
+		{"partly_overlapping_key", schema.Constraint{Type: "UNIQUE", Def: "UNIQUE (a, c)", Columns: []string{"a", "c"}}, schema.ZeroOrMore},
+		{"superset", schema.Constraint{Type: "UNIQUE", Def: "UNIQUE (a, b, c)", Columns: []string{"a", "b", "c"}}, schema.ZeroOrMore},
+		{"empty_key", schema.Constraint{Type: "UNIQUE", Def: "UNIQUE"}, schema.ZeroOrMore},
+		{"check_subset", schema.Constraint{Type: "CHECK", Def: "CHECK (a <> 'unique')", Columns: []string{"a"}}, schema.ZeroOrMore},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := parentCardinalitySchema([]bool{false, true}, "parents", "FOREIGN KEY (a, b) REFERENCES parents(a, b)")
+			child := s.Relations[0].Table
+			child.Columns = append(child.Columns, &schema.Column{Name: "c", Type: "integer"})
+			child.Constraints = []*schema.Constraint{&tt.constraint}
+			c, err := New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := c.ModifySchema(s); err != nil {
+				t.Fatal(err)
+			}
+			if got := s.Relations[0].Cardinality; got != tt.want {
+				t.Errorf("got %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestModifySchemaParentCardinality(t *testing.T) {
 	for _, tt := range []struct {
 		name       string

@@ -856,18 +856,20 @@ func detectCardinality(s *schema.Schema) error {
 			for _, c := range r.Columns {
 				columns = append(columns, c.Name)
 			}
-		LL:
 			for _, c := range r.Table.Constraints {
-				if len(columns) != len(c.Columns) {
+				if len(c.Columns) == 0 || len(c.Columns) > len(columns) || !lo.Every(columns, c.Columns) {
 					continue
 				}
-				for _, cc := range c.Columns {
-					if !lo.Contains(columns, cc) {
-						continue LL
-					}
+				if len(c.Columns) == len(columns) {
+					def := strings.ToUpper(c.Def)
+					unique = strings.Contains(def, "UNIQUE") || strings.Contains(def, "PRIMARY KEY")
+				} else {
+					// A UNIQUE subset also bounds the number of children.
+					// Some drivers report non-unique sorting keys as PRIMARY KEY.
+					unique = strings.EqualFold(c.Type, "UNIQUE")
 				}
-				if strings.Contains(strings.ToUpper(c.Def), "UNIQUE") || strings.Contains(strings.ToUpper(c.Def), "PRIMARY KEY") {
-					unique = true
+				if unique {
+					break
 				}
 			}
 			if unique {
