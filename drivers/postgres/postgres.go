@@ -121,7 +121,11 @@ ORDER BY oid`)
 	}
 	defer tableRows.Close()
 
-	relations := []*schema.Relation{}
+	type foreignKey struct {
+		table      *schema.Table
+		constraint *schema.Constraint
+	}
+	var foreignKeys []foreignKey
 
 	tables := []*schema.Table{}
 	for tableRows.Next() {
@@ -200,11 +204,7 @@ ORDER BY oid`)
 			}
 
 			if constraintType == "f" {
-				relation := &schema.Relation{
-					Table: table,
-					Def:   constraintDef,
-				}
-				relations = append(relations, relation)
+				foreignKeys = append(foreignKeys, foreignKey{table: table, constraint: constraint})
 			}
 			constraints = append(constraints, constraint)
 		}
@@ -339,11 +339,22 @@ ORDER BY trig.oid
 	s.Tables = tables
 
 	// Relations
-	for _, r := range relations {
-		strColumns, strParentTable, strParentColumns, err := parseFK(r.Def)
-		if err != nil {
-			return err
+	relations := make([]*schema.Relation, 0, len(foreignKeys))
+	for _, fk := range foreignKeys {
+		con := fk.constraint
+		strColumns, strParentTable, strParentColumns := con.Columns, *con.ReferencedTable, con.ReferencedColumns
+		if p.rsMode {
+			var err error
+			strColumns, strParentTable, strParentColumns, err = parseFK(con.Def)
+			if err != nil {
+				return err
+			}
+			strParentTable, err = detectFullTableName(strParentTable, s.Driver.Meta.SearchPaths, fullTableNames)
+			if err != nil {
+				return err
+			}
 		}
+		r := &schema.Relation{Table: fk.table, Def: con.Def}
 		for _, c := range strColumns {
 			column, err := r.Table.FindColumnByName(c)
 			if err != nil {
@@ -353,11 +364,6 @@ ORDER BY trig.oid
 			column.ParentRelations = append(column.ParentRelations, r)
 		}
 
-		dn, err := detectFullTableName(strParentTable, s.Driver.Meta.SearchPaths, fullTableNames)
-		if err != nil {
-			return err
-		}
-		strParentTable = dn
 		parentTable, err := s.FindTableByName(strParentTable)
 		if err != nil {
 			return err
@@ -371,6 +377,7 @@ ORDER BY trig.oid
 			r.ParentColumns = append(r.ParentColumns, column)
 			column.ChildRelations = append(column.ChildRelations, r)
 		}
+		relations = append(relations, r)
 	}
 
 	s.Relations = relations
