@@ -860,13 +860,17 @@ func detectCardinality(s *schema.Schema) error {
 				if len(c.Columns) == 0 || len(c.Columns) > len(columns) || !lo.Every(columns, c.Columns) {
 					continue
 				}
+				// ClickHouse reports its sorting-based primary key as PRIMARY KEY, but it does not enforce uniqueness.
+				if strings.EqualFold(c.Type, "PRIMARY KEY") && s.Driver != nil && s.Driver.Name == "clickhouse" {
+					continue
+				}
 				if len(c.Columns) == len(columns) {
 					def := strings.ToUpper(c.Def)
 					unique = strings.Contains(def, "UNIQUE") || strings.Contains(def, "PRIMARY KEY")
 				} else {
-					// A UNIQUE subset also bounds the number of children.
-					// Some drivers report non-unique sorting keys as PRIMARY KEY.
-					unique = strings.EqualFold(c.Type, "UNIQUE")
+					// A unique subset also bounds the number of children.
+					// The definition is not inspected here because a CHECK expression may mention UNIQUE.
+					unique = strings.EqualFold(c.Type, "UNIQUE") || strings.EqualFold(c.Type, "PRIMARY KEY")
 				}
 				if unique {
 					break
