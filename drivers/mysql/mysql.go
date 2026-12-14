@@ -122,10 +122,12 @@ func (m *Mysql) Analyze(s *schema.Schema) error {
 	}
 
 	// bulk get indexes
+	// The definition is assembled from per-part rows rather than with GROUP_CONCAT, because GROUP_CONCAT silently truncates at group_concat_max_len and expressions make long definitions realistic
+	// Ordering by key_type keeps the index order the former GROUP BY produced
 	// A functional key part (MySQL 8.0.13+) has no column_name, its expression is in the expression column
-	indexPart := "s.column_name"
+	expressionPart := "NULL"
 	if supportFunctionalIndex {
-		indexPart = "COALESCE(s.column_name, CONCAT('(', s.expression, ')'))"
+		expressionPart = "s.expression"
 	}
 	indexRows, err := m.db.Query(`
 SELECT
@@ -135,50 +137,78 @@ s.table_name,
       WHEN s.non_unique=1 THEN 'KEY'
       ELSE null
   END) AS key_type,
-s.index_name, GROUP_CONCAT(`+indexPart+` ORDER BY s.seq_in_index SEPARATOR ', '),
-GROUP_CONCAT(s.column_name ORDER BY s.seq_in_index SEPARATOR ', '), s.index_type
+s.index_name, s.column_name, `+expressionPart+`, s.index_type
 FROM information_schema.statistics AS s
 LEFT JOIN information_schema.columns AS c ON s.table_schema = c.table_schema AND s.table_name = c.table_name AND s.column_name = c.column_name
 WHERE (s.table_name = c.table_name OR s.column_name IS NULL)
 AND s.table_schema = ?
-GROUP BY s.table_name, key_type, s.table_name, s.index_name, s.index_type`, s.Name)
+ORDER BY s.table_name, key_type, s.index_name, s.index_type, s.seq_in_index`, s.Name)
 	if err != nil {
 		return errors.WithStack(err)
 	}
 	defer indexRows.Close()
 
-	tableIndexes := map[string][]*schema.Index{}
+	type indexEntry struct {
+		tableName string
+		keyType   string
+		indexName string
+		indexType string
+		parts     []string
+		columns   []string
+	}
+	indexEntries := []*indexEntry{}
+	var current *indexEntry
 	for indexRows.Next() {
 		var (
 			tableName       string
 			indexKeyType    string
 			indexName       string
-			indexColumnName string
-			indexColumns    sql.NullString
+			indexColumnName sql.NullString
+			indexExpression sql.NullString
 			indexType       string
-			indexDef        string
 		)
-		err = indexRows.Scan(&tableName, &indexKeyType, &indexName, &indexColumnName, &indexColumns, &indexType)
+		err = indexRows.Scan(&tableName, &indexKeyType, &indexName, &indexColumnName, &indexExpression, &indexType)
 		if err != nil {
 			return errors.WithStack(err)
 		}
-
-		if indexKeyType == "PRIMARY KEY" {
-			indexDef = fmt.Sprintf("%s (%s) USING %s", indexKeyType, indexColumnName, indexType)
-		} else {
-			indexDef = fmt.Sprintf("%s %s (%s) USING %s", indexKeyType, indexName, indexColumnName, indexType)
+		if current == nil || current.tableName != tableName || current.indexName != indexName {
+			current = &indexEntry{
+				tableName: tableName,
+				keyType:   indexKeyType,
+				indexName: indexName,
+				indexType: indexType,
+				parts:     []string{},
+				columns:   []string{},
+			}
+			indexEntries = append(indexEntries, current)
 		}
+		switch {
+		case indexColumnName.Valid:
+			current.parts = append(current.parts, indexColumnName.String)
+			current.columns = append(current.columns, indexColumnName.String)
+		case indexExpression.Valid:
+			current.parts = append(current.parts, fmt.Sprintf("(%s)", indexExpression.String))
+		}
+	}
+	if err = indexRows.Err(); err != nil {
+		return errors.WithStack(err)
+	}
 
-		index := &schema.Index{
-			Name:    indexName,
+	tableIndexes := map[string][]*schema.Index{}
+	for _, e := range indexEntries {
+		var indexDef string
+		if e.keyType == "PRIMARY KEY" {
+			indexDef = fmt.Sprintf("%s (%s) USING %s", e.keyType, strings.Join(e.parts, ", "), e.indexType)
+		} else {
+			indexDef = fmt.Sprintf("%s %s (%s) USING %s", e.keyType, e.indexName, strings.Join(e.parts, ", "), e.indexType)
+		}
+		tableName := e.tableName
+		tableIndexes[tableName] = append(tableIndexes[tableName], &schema.Index{
+			Name:    e.indexName,
 			Def:     indexDef,
 			Table:   &tableName,
-			Columns: []string{},
-		}
-		if indexColumns.Valid {
-			index.Columns = strings.Split(indexColumns.String, ", ")
-		}
-		tableIndexes[tableName] = append(tableIndexes[tableName], index)
+			Columns: e.columns,
+		})
 	}
 
 	// bulk get triggers
