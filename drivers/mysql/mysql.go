@@ -122,10 +122,14 @@ func (m *Mysql) Analyze(s *schema.Schema) error {
 	}
 
 	// bulk get indexes
+	// Table names are compared with BINARY for the same reason as in the constraints query below
+	// The definition is assembled from per-part rows rather than with GROUP_CONCAT, because GROUP_CONCAT silently truncates at group_concat_max_len and expressions make long definitions realistic
+	// Ordering by key_type keeps the index order the former GROUP BY produced
+	// Parts are grouped with a map rather than by watching for a change between consecutive rows, because table_name is case-insensitive on MySQL 5.7 and MariaDB, so ORDER BY interleaves the rows of tables whose names differ only in case
 	// A functional key part (MySQL 8.0.13+) has no column_name, its expression is in the expression column
-	indexPart := "s.column_name"
+	expressionPart := "NULL"
 	if supportFunctionalIndex {
-		indexPart = "COALESCE(s.column_name, CONCAT('(', s.expression, ')'))"
+		expressionPart = "s.expression"
 	}
 	indexRows, err := m.db.Query(`
 SELECT
@@ -135,50 +139,85 @@ s.table_name,
       WHEN s.non_unique=1 THEN 'KEY'
       ELSE null
   END) AS key_type,
-s.index_name, GROUP_CONCAT(`+indexPart+` ORDER BY s.seq_in_index SEPARATOR ', '),
-GROUP_CONCAT(s.column_name ORDER BY s.seq_in_index SEPARATOR ', '), s.index_type
+s.index_name, s.column_name, `+expressionPart+`, s.index_type
 FROM information_schema.statistics AS s
-LEFT JOIN information_schema.columns AS c ON s.table_schema = c.table_schema AND s.table_name = c.table_name AND s.column_name = c.column_name
-WHERE (s.table_name = c.table_name OR s.column_name IS NULL)
+LEFT JOIN information_schema.columns AS c ON s.table_schema = c.table_schema AND BINARY s.table_name = BINARY c.table_name AND s.column_name = c.column_name
+WHERE (BINARY s.table_name = BINARY c.table_name OR s.column_name IS NULL)
 AND s.table_schema = ?
-GROUP BY s.table_name, key_type, s.table_name, s.index_name, s.index_type`, s.Name)
+ORDER BY s.table_name, key_type, s.index_name, s.index_type, s.seq_in_index`, s.Name)
 	if err != nil {
 		return errors.WithStack(err)
 	}
 	defer indexRows.Close()
 
-	tableIndexes := map[string][]*schema.Index{}
+	type indexKey struct {
+		tableName string
+		indexName string
+	}
+	type indexEntry struct {
+		tableName string
+		keyType   string
+		indexName string
+		indexType string
+		parts     []string
+		columns   []string
+	}
+	indexEntries := []*indexEntry{}
+	indexEntryMap := map[indexKey]*indexEntry{}
 	for indexRows.Next() {
 		var (
 			tableName       string
 			indexKeyType    string
 			indexName       string
-			indexColumnName string
-			indexColumns    sql.NullString
+			indexColumnName sql.NullString
+			indexExpression sql.NullString
 			indexType       string
-			indexDef        string
 		)
-		err = indexRows.Scan(&tableName, &indexKeyType, &indexName, &indexColumnName, &indexColumns, &indexType)
+		err = indexRows.Scan(&tableName, &indexKeyType, &indexName, &indexColumnName, &indexExpression, &indexType)
 		if err != nil {
 			return errors.WithStack(err)
 		}
-
-		if indexKeyType == "PRIMARY KEY" {
-			indexDef = fmt.Sprintf("%s (%s) USING %s", indexKeyType, indexColumnName, indexType)
-		} else {
-			indexDef = fmt.Sprintf("%s %s (%s) USING %s", indexKeyType, indexName, indexColumnName, indexType)
+		key := indexKey{tableName: tableName, indexName: indexName}
+		current, ok := indexEntryMap[key]
+		if !ok {
+			current = &indexEntry{
+				tableName: tableName,
+				keyType:   indexKeyType,
+				indexName: indexName,
+				indexType: indexType,
+				parts:     []string{},
+				columns:   []string{},
+			}
+			indexEntryMap[key] = current
+			indexEntries = append(indexEntries, current)
 		}
+		switch {
+		case indexColumnName.Valid:
+			current.parts = append(current.parts, indexColumnName.String)
+			current.columns = append(current.columns, indexColumnName.String)
+		case indexExpression.Valid:
+			current.parts = append(current.parts, fmt.Sprintf("(%s)", indexExpression.String))
+		}
+	}
+	if err = indexRows.Err(); err != nil {
+		return errors.WithStack(err)
+	}
 
-		index := &schema.Index{
-			Name:    indexName,
+	tableIndexes := map[string][]*schema.Index{}
+	for _, e := range indexEntries {
+		var indexDef string
+		if e.keyType == "PRIMARY KEY" {
+			indexDef = fmt.Sprintf("%s (%s) USING %s", e.keyType, strings.Join(e.parts, ", "), e.indexType)
+		} else {
+			indexDef = fmt.Sprintf("%s %s (%s) USING %s", e.keyType, e.indexName, strings.Join(e.parts, ", "), e.indexType)
+		}
+		tableName := e.tableName
+		tableIndexes[tableName] = append(tableIndexes[tableName], &schema.Index{
+			Name:    e.indexName,
 			Def:     indexDef,
 			Table:   &tableName,
-			Columns: []string{},
-		}
-		if indexColumns.Valid {
-			index.Columns = strings.Split(indexColumns.String, ", ")
-		}
-		tableIndexes[tableName] = append(tableIndexes[tableName], index)
+			Columns: e.columns,
+		})
 	}
 
 	// bulk get triggers
@@ -379,22 +418,23 @@ AND table_name = ?;
 	}
 
 	// bulk get constraints (PRIMARY KEY, UNIQUE, FOREIGN KEY)
+	// Table names are compared with BINARY because they are case-insensitive on MySQL 5.7 and MariaDB, where tables whose names differ only in case would otherwise join each other's rows
 	constraintRows, err := m.db.Query(`
 SELECT
   kcu.table_name,
   kcu.constraint_name,
   sub.constraint_type,
-  GROUP_CONCAT(kcu.column_name ORDER BY kcu.ordinal_position, position_in_unique_constraint SEPARATOR ', ') AS column_name,
+  kcu.column_name,
   kcu.referenced_table_schema,
   kcu.referenced_table_name,
-  GROUP_CONCAT(kcu.referenced_column_name ORDER BY kcu.ordinal_position, position_in_unique_constraint SEPARATOR ', ') AS referenced_column_name,
-  MAX(rc.update_rule) AS update_rule,
-  MAX(rc.delete_rule) AS delete_rule
+  kcu.referenced_column_name,
+  rc.update_rule,
+  rc.delete_rule
 FROM information_schema.key_column_usage AS kcu
-LEFT JOIN information_schema.columns AS c ON kcu.table_schema = c.table_schema AND kcu.table_name = c.table_name AND kcu.column_name = c.column_name
+LEFT JOIN information_schema.columns AS c ON kcu.table_schema = c.table_schema AND BINARY kcu.table_name = BINARY c.table_name AND kcu.column_name = c.column_name
 LEFT JOIN information_schema.referential_constraints AS rc
   ON rc.constraint_schema = kcu.constraint_schema
-  AND rc.table_name = kcu.table_name
+  AND BINARY rc.table_name = BINARY kcu.table_name
   AND rc.constraint_name = kcu.constraint_name
   AND kcu.referenced_table_name IS NOT NULL
 INNER JOIN
@@ -413,21 +453,37 @@ INNER JOIN
         ELSE 'UNKNOWN'
    END) AS constraint_type
    FROM information_schema.key_column_usage AS kcu
-   LEFT JOIN information_schema.columns AS c ON kcu.table_schema = c.table_schema AND kcu.table_name = c.table_name AND kcu.column_name = c.column_name
+   LEFT JOIN information_schema.columns AS c ON kcu.table_schema = c.table_schema AND BINARY kcu.table_name = BINARY c.table_name AND kcu.column_name = c.column_name
    WHERE kcu.ordinal_position = 1
   ) AS sub
 ON kcu.constraint_name = sub.constraint_name
   AND kcu.table_schema = sub.table_schema
-  AND kcu.table_name = sub.table_name
-  AND (kcu.referenced_table_name = sub.referenced_table_name OR (kcu.referenced_table_name IS NULL AND sub.referenced_table_name IS NULL))
+  AND BINARY kcu.table_name = BINARY sub.table_name
+  AND (BINARY kcu.referenced_table_name = BINARY sub.referenced_table_name OR (kcu.referenced_table_name IS NULL AND sub.referenced_table_name IS NULL))
 WHERE kcu.table_schema= ?
-GROUP BY kcu.table_name, kcu.constraint_name, sub.constraint_type, kcu.referenced_table_schema, kcu.referenced_table_name
-ORDER BY kcu.table_name, kcu.constraint_name, sub.constraint_type, kcu.referenced_table_schema, kcu.referenced_table_name`, s.Name)
+ORDER BY kcu.table_name, kcu.constraint_name, sub.constraint_type, kcu.referenced_table_schema, kcu.referenced_table_name, kcu.ordinal_position, kcu.position_in_unique_constraint`, s.Name)
 	if err != nil {
 		return errors.WithStack(err)
 	}
 	defer constraintRows.Close()
 
+	// Columns are joined in Go rather than with GROUP_CONCAT, which silently truncates at group_concat_max_len
+	type constraintKey struct {
+		tableName      string
+		constraintName string
+		constraintType string
+		refTableSchema string
+		refTableName   string
+	}
+	type constraintEntry struct {
+		constraintKey
+		columns    []string
+		refColumns []string
+		updateRule sql.NullString
+		deleteRule sql.NullString
+	}
+	constraintEntries := []*constraintEntry{}
+	constraintEntryMap := map[constraintKey]*constraintEntry{}
 	for constraintRows.Next() {
 		var (
 			tableName                string
@@ -439,18 +495,56 @@ ORDER BY kcu.table_name, kcu.constraint_name, sub.constraint_type, kcu.reference
 			constraintRefColumnName  sql.NullString
 			updateRule               sql.NullString
 			deleteRule               sql.NullString
-			constraintDef            string
 		)
 		err = constraintRows.Scan(&tableName, &constraintName, &constraintType, &constraintColumnName, &constraintRefTableSchema, &constraintRefTableName, &constraintRefColumnName, &updateRule, &deleteRule)
 		if err != nil {
 			return errors.WithStack(err)
 		}
+		key := constraintKey{
+			tableName:      tableName,
+			constraintName: constraintName,
+			constraintType: constraintType,
+			refTableSchema: constraintRefTableSchema.String,
+			refTableName:   constraintRefTableName.String,
+		}
+		e, ok := constraintEntryMap[key]
+		if !ok {
+			e = &constraintEntry{
+				constraintKey: key,
+			}
+			constraintEntryMap[key] = e
+			constraintEntries = append(constraintEntries, e)
+		}
+		e.columns = append(e.columns, constraintColumnName)
+		if constraintRefColumnName.Valid {
+			e.refColumns = append(e.refColumns, constraintRefColumnName.String)
+		}
+		if !e.updateRule.Valid {
+			e.updateRule = updateRule
+		}
+		if !e.deleteRule.Valid {
+			e.deleteRule = deleteRule
+		}
+	}
+	if err = constraintRows.Err(); err != nil {
+		return errors.WithStack(err)
+	}
+
+	for _, e := range constraintEntries {
+		var constraintDef string
+		tableName := e.tableName
+		constraintName := e.constraintName
+		constraintType := e.constraintType
+		constraintColumnName := strings.Join(e.columns, ", ")
+		constraintRefColumnName := strings.Join(e.refColumns, ", ")
+		updateRule := e.updateRule
+		deleteRule := e.deleteRule
 
 		// Qualify the referenced table with its database name when it lives in another database,
 		// otherwise it would be indistinguishable from a same-named table of the current one.
-		constraintRefTable := constraintRefTableName.String
-		if constraintRefTable != "" && constraintRefTableSchema.String != s.Name {
-			constraintRefTable = fmt.Sprintf("%s.%s", constraintRefTableSchema.String, constraintRefTable)
+		constraintRefTable := e.refTableName
+		if constraintRefTable != "" && e.refTableSchema != s.Name {
+			constraintRefTable = fmt.Sprintf("%s.%s", e.refTableSchema, constraintRefTable)
 		}
 
 		switch constraintType {
@@ -460,7 +554,7 @@ ORDER BY kcu.table_name, kcu.constraint_name, sub.constraint_type, kcu.reference
 			constraintDef = fmt.Sprintf("UNIQUE KEY %s (%s)", constraintName, constraintColumnName)
 		case "FOREIGN KEY":
 			constraintType = schema.TypeFK
-			constraintDef = fmt.Sprintf("FOREIGN KEY (%s) REFERENCES %s (%s)", constraintColumnName, constraintRefTable, constraintRefColumnName.String)
+			constraintDef = fmt.Sprintf("FOREIGN KEY (%s) REFERENCES %s (%s)", constraintColumnName, constraintRefTable, constraintRefColumnName)
 			relation := &schema.Relation{
 				Table: tableMap[tableName],
 				Def:   constraintDef,
@@ -476,7 +570,7 @@ ORDER BY kcu.table_name, kcu.constraint_name, sub.constraint_type, kcu.reference
 				constraintDef += " ON DELETE " + deleteRule.String
 			}
 		case "UNKNOWN":
-			constraintDef = fmt.Sprintf("UNKNOWN CONSTRAINT (%s) (%s) (%s)", constraintColumnName, constraintRefTable, constraintRefColumnName.String)
+			constraintDef = fmt.Sprintf("UNKNOWN CONSTRAINT (%s) (%s) (%s)", constraintColumnName, constraintRefTable, constraintRefColumnName)
 		}
 
 		constraint := &schema.Constraint{
@@ -484,11 +578,11 @@ ORDER BY kcu.table_name, kcu.constraint_name, sub.constraint_type, kcu.reference
 			Type:    constraintType,
 			Def:     constraintDef,
 			Table:   &tableName,
-			Columns: strings.Split(constraintColumnName, ", "),
+			Columns: e.columns,
 		}
 		if constraintRefTable != "" {
 			constraint.ReferencedTable = &constraintRefTable
-			constraint.ReferencedColumns = strings.Split(constraintRefColumnName.String, ", ")
+			constraint.ReferencedColumns = e.refColumns
 		}
 
 		tableMap[tableName].Constraints = append(tableMap[tableName].Constraints, constraint)

@@ -19,6 +19,7 @@ CREATE TABLE `users` (
   UNIQUE KEY `username` (`username`),
   UNIQUE KEY `email` (`email`),
   KEY `users_lower_username_idx` ((lower(`username`))),
+  KEY `users_email_lower_username_idx` (`email`,(lower(`username`))),
   CONSTRAINT `users_chk_1` CHECK ((char_length(`username`) > 4))
 ) ENGINE=InnoDB AUTO_INCREMENT=[Redacted by tbls] DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Users table'
 ```
@@ -60,6 +61,7 @@ CREATE TABLE `users` (
 
 | Name | Definition |
 | ---- | ---------- |
+| users_email_lower_username_idx | KEY users_email_lower_username_idx (email, (lower(`username`))) USING BTREE |
 | users_lower_username_idx | KEY users_lower_username_idx ((lower(`username`))) USING BTREE |
 | PRIMARY | PRIMARY KEY (id) USING BTREE |
 | email | UNIQUE KEY email (email) USING BTREE |

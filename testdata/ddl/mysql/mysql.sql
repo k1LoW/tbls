@@ -21,6 +21,7 @@ CREATE TABLE users (
 ) COMMENT = 'Users table' AUTO_INCREMENT = 100;
 
 CREATE INDEX users_lower_username_idx ON users ((LOWER(username)));
+CREATE INDEX users_email_lower_username_idx ON users (email, (LOWER(username)));
 
 CREATE TABLE user_options (
   user_id int PRIMARY KEY,
