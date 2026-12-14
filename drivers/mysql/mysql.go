@@ -74,6 +74,7 @@ func (m *Mysql) Analyze(s *schema.Schema) error {
 	}
 	s.Driver = d
 
+	supportFunctionalIndex := false
 	if m.mariaMode {
 		verGeneratedColumn, err := version.Parse("10.2")
 		if err != nil {
@@ -103,10 +104,15 @@ func (m *Mysql) Analyze(s *schema.Schema) error {
 		if err != nil {
 			return err
 		}
+		verFunctionalIndex, err := version.Parse("8.0.13")
+		if err != nil {
+			return err
+		}
 		v, err := version.Parse(s.Driver.DatabaseVersion)
 		if err != nil {
 			return err
 		}
+		supportFunctionalIndex = !v.LessThan(verFunctionalIndex)
 		if v.LessThan(verGeneratedColumn) {
 			supportGeneratedColumn = false
 		}
@@ -116,6 +122,11 @@ func (m *Mysql) Analyze(s *schema.Schema) error {
 	}
 
 	// bulk get indexes
+	// A functional key part (MySQL 8.0.13+) has no column_name, its expression is in the expression column
+	indexPart := "s.column_name"
+	if supportFunctionalIndex {
+		indexPart = "COALESCE(s.column_name, CONCAT('(', s.expression, ')'))"
+	}
 	indexRows, err := m.db.Query(`
 SELECT
 s.table_name,
@@ -124,10 +135,11 @@ s.table_name,
       WHEN s.non_unique=1 THEN 'KEY'
       ELSE null
   END) AS key_type,
-s.index_name, GROUP_CONCAT(s.column_name ORDER BY s.seq_in_index SEPARATOR ', '), s.index_type
+s.index_name, GROUP_CONCAT(`+indexPart+` ORDER BY s.seq_in_index SEPARATOR ', '),
+GROUP_CONCAT(s.column_name ORDER BY s.seq_in_index SEPARATOR ', '), s.index_type
 FROM information_schema.statistics AS s
 LEFT JOIN information_schema.columns AS c ON s.table_schema = c.table_schema AND s.table_name = c.table_name AND s.column_name = c.column_name
-WHERE s.table_name = c.table_name
+WHERE (s.table_name = c.table_name OR s.column_name IS NULL)
 AND s.table_schema = ?
 GROUP BY s.table_name, key_type, s.table_name, s.index_name, s.index_type`, s.Name)
 	if err != nil {
@@ -142,10 +154,11 @@ GROUP BY s.table_name, key_type, s.table_name, s.index_name, s.index_type`, s.Na
 			indexKeyType    string
 			indexName       string
 			indexColumnName string
+			indexColumns    sql.NullString
 			indexType       string
 			indexDef        string
 		)
-		err = indexRows.Scan(&tableName, &indexKeyType, &indexName, &indexColumnName, &indexType)
+		err = indexRows.Scan(&tableName, &indexKeyType, &indexName, &indexColumnName, &indexColumns, &indexType)
 		if err != nil {
 			return errors.WithStack(err)
 		}
@@ -160,7 +173,10 @@ GROUP BY s.table_name, key_type, s.table_name, s.index_name, s.index_type`, s.Na
 			Name:    indexName,
 			Def:     indexDef,
 			Table:   &tableName,
-			Columns: strings.Split(indexColumnName, ", "),
+			Columns: []string{},
+		}
+		if indexColumns.Valid {
+			index.Columns = strings.Split(indexColumns.String, ", ")
 		}
 		tableIndexes[tableName] = append(tableIndexes[tableName], index)
 	}
