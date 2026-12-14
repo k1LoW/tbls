@@ -51,7 +51,8 @@ func (m *Mongodb) Analyze(s *schema.Schema) error {
 	}
 	for _, coll := range colls {
 		colVal := dbValue.Collection(coll.Name)
-		indexes, err := m.listIndexes(colVal)
+		tableName := fmt.Sprintf("%s.%s", m.dbName, coll.Name)
+		indexes, err := m.listIndexes(colVal, tableName)
 		if err != nil {
 			return err
 		}
@@ -67,7 +68,7 @@ func (m *Mongodb) Analyze(s *schema.Schema) error {
 			return columns[i].Name < columns[j].Name
 		})
 		table := &schema.Table{
-			Name:    fmt.Sprintf("%s.%s", m.dbName, coll.Name),
+			Name:    tableName,
 			Type:    coll.Type,
 			Columns: columns,
 			Indexes: indexes,
@@ -175,7 +176,7 @@ func addColumnType(list []*schema.Column, columnName, valueType string) []*schem
 	return columns
 }
 
-func (m *Mongodb) listIndexes(collection *mongo.Collection) ([]*schema.Index, error) {
+func (m *Mongodb) listIndexes(collection *mongo.Collection, tableName string) ([]*schema.Index, error) {
 	indexes := []*schema.Index{}
 	indexSpec, err := collection.Indexes().ListSpecifications(m.ctx)
 	if err != nil {
@@ -192,6 +193,7 @@ func (m *Mongodb) listIndexes(collection *mongo.Collection) ([]*schema.Index, er
 		Index := &schema.Index{
 			Name:    spec.Name,
 			Def:     spec.KeysDocument.String(),
+			Table:   &tableName,
 			Comment: comment,
 		}
 		indexes = append(indexes, Index)
