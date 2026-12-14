@@ -846,6 +846,32 @@ func matchLength(s []string, e string) (int, bool) {
 	return 0, false
 }
 
+// isUniqueConstraint reports whether the constraint enforces uniqueness of its columns.
+// The type is preferred over the definition because a definition such as a CHECK expression,
+// a foreign key or a ClickHouse sorting key may contain UNIQUE as part of a column name or literal.
+func isUniqueConstraint(s *schema.Schema, c *schema.Constraint) bool {
+	kind := strings.ToUpper(strings.TrimSpace(strings.ReplaceAll(c.Type, "_", " ")))
+	if kind == "" {
+		// Hand-written schemas may omit the type, so fall back to the leading keyword of the definition.
+		def := strings.ToUpper(strings.TrimSpace(c.Def))
+		switch {
+		case strings.HasPrefix(def, "PRIMARY KEY"):
+			kind = "PRIMARY KEY"
+		case strings.HasPrefix(def, "UNIQUE"):
+			kind = "UNIQUE"
+		}
+	}
+	switch kind {
+	case "UNIQUE", "UNIQUE KEY":
+		return true
+	case "PRIMARY KEY":
+		// ClickHouse reports its sorting-based primary key as PRIMARY KEY, but it does not enforce uniqueness.
+		return s.Driver == nil || s.Driver.Name != "clickhouse"
+	default:
+		return false
+	}
+}
+
 // This function should be applied to the completed schema.
 func detectCardinality(s *schema.Schema) error {
 	for _, r := range s.Relations {
@@ -860,15 +886,9 @@ func detectCardinality(s *schema.Schema) error {
 				if len(c.Columns) == 0 || len(c.Columns) > len(columns) || !lo.Every(columns, c.Columns) {
 					continue
 				}
-				if len(c.Columns) == len(columns) {
-					def := strings.ToUpper(c.Def)
-					unique = strings.Contains(def, "UNIQUE") || strings.Contains(def, "PRIMARY KEY")
-				} else {
-					// A UNIQUE subset also bounds the number of children.
-					// Some drivers report non-unique sorting keys as PRIMARY KEY.
-					unique = strings.EqualFold(c.Type, "UNIQUE")
-				}
-				if unique {
+				// A unique key on a subset of the foreign key columns also bounds the number of children.
+				if isUniqueConstraint(s, c) {
+					unique = true
 					break
 				}
 			}
