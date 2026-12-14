@@ -122,6 +122,7 @@ func listConstraints(td *types.TableDescription) []*schema.Constraint {
 			Name:    "Primary Key",
 			Type:    "Partition key and sort key",
 			Def:     def,
+			Table:   td.TableName,
 			Columns: columns,
 		}
 		constraints = append(constraints, constraint)
@@ -135,6 +136,7 @@ func listConstraints(td *types.TableDescription) []*schema.Constraint {
 			Name:    "Primary Key",
 			Type:    "Partition key",
 			Def:     def,
+			Table:   td.TableName,
 			Columns: columns,
 		}
 		constraints = append(constraints, constraint)
@@ -147,16 +149,18 @@ func listIndexes(td *types.TableDescription) []*schema.Index {
 	for _, lsi := range td.LocalSecondaryIndexes {
 		def := fmt.Sprintf("LocalSecondaryIndex { %s, %s }", formatKeySchema(lsi.KeySchema), formatProjection(lsi.Projection))
 		Index := &schema.Index{
-			Name: *lsi.IndexName,
-			Def:  def,
+			Name:  *lsi.IndexName,
+			Def:   def,
+			Table: td.TableName,
 		}
 		indexes = append(indexes, Index)
 	}
 	for _, gsi := range td.GlobalSecondaryIndexes {
 		def := fmt.Sprintf("GlobalSecondaryIndex { %s, %s }", formatKeySchema(gsi.KeySchema), formatProjection(gsi.Projection))
 		Index := &schema.Index{
-			Name: *gsi.IndexName,
-			Def:  def,
+			Name:  *gsi.IndexName,
+			Def:   def,
+			Table: td.TableName,
 		}
 		indexes = append(indexes, Index)
 	}
