@@ -27,6 +27,14 @@ func TestModifySchemaChildCardinality(t *testing.T) {
 		{"superset", "", schema.Constraint{Type: "UNIQUE", Def: "UNIQUE (a, b, c)", Columns: []string{"a", "b", "c"}}, schema.ZeroOrMore},
 		{"empty_key", "", schema.Constraint{Type: "UNIQUE", Def: "UNIQUE"}, schema.ZeroOrMore},
 		{"check_subset", "", schema.Constraint{Type: "CHECK", Def: "CHECK (a <> 'unique')", Columns: []string{"a"}}, schema.ZeroOrMore},
+		{"check_full", "", schema.Constraint{Type: "CHECK", Def: "CHECK (a <> b OR b = 'unique')", Columns: []string{"a", "b"}}, schema.ZeroOrMore},
+		{"spanner_primary_key_subset", "spanner", schema.Constraint{Type: "PRIMARY_KEY", Def: "PRIMARY KEY(b)", Columns: []string{"b"}}, schema.ZeroOrOne},
+		{"spanner_full_primary_key", "spanner", schema.Constraint{Type: "PRIMARY_KEY", Def: "PRIMARY KEY(a, b)", Columns: []string{"a", "b"}}, schema.ZeroOrOne},
+		{"clickhouse_sorting_key_named_unique", "clickhouse", schema.Constraint{Type: "SORTING KEY", Def: "ORDER BY (unique_id, b)", Columns: []string{"a", "b"}}, schema.ZeroOrMore},
+		{"foreign_key_named_unique", "sqlite", schema.Constraint{Type: schema.TypeFK, Def: "FOREIGN KEY (unique_id, b) REFERENCES parents (unique_id, b)", Columns: []string{"a", "b"}}, schema.ZeroOrMore},
+		{"type_only_full_primary_key", "", schema.Constraint{Type: "PRIMARY KEY", Columns: []string{"a", "b"}}, schema.ZeroOrOne},
+		{"type_only_primary_key_subset", "", schema.Constraint{Type: "PRIMARY KEY", Columns: []string{"a"}}, schema.ZeroOrOne},
+		{"definition_only_subset", "", schema.Constraint{Def: "UNIQUE (a)", Columns: []string{"a"}}, schema.ZeroOrOne},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s := parentCardinalitySchema([]bool{false, true}, "parents", "FOREIGN KEY (a, b) REFERENCES parents(a, b)")
