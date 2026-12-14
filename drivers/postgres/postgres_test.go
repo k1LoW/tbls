@@ -256,22 +256,11 @@ func TestAnalyzeVirtualGeneratedColumn(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db18.Close() })
 
-	if _, err := db18.Exec(`CREATE TABLE tbls_virtual_generated_column (
-		base int, derived int GENERATED ALWAYS AS (base + 1) VIRTUAL
-	)`); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if _, err := db18.Exec(`DROP TABLE tbls_virtual_generated_column`); err != nil {
-			t.Error(err)
-		}
-	})
-
 	sc := &schema.Schema{Name: "testdb"}
 	if err := New(db18).Analyze(sc); err != nil {
 		t.Fatal(err)
 	}
-	tbl, err := sc.FindTableByName("public.tbls_virtual_generated_column")
+	tbl, err := sc.FindTableByName("public.virtual_generated_columns")
 	if err != nil {
 		t.Fatal(err)
 	}
