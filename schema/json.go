@@ -26,6 +26,7 @@ type TableJSON struct {
 	Indexes          []*Index      `json:"indexes,omitempty"`
 	Constraints      []*Constraint `json:"constraints,omitempty"`
 	Triggers         []*Trigger    `json:"triggers,omitempty"`
+	RowSecurity      *RowSecurity  `json:"row_security,omitempty"`
 	Def              string        `json:"def,omitempty"`
 	Labels           Labels        `json:"labels,omitempty"`
 	ReferencedTables []string      `json:"referenced_tables,omitempty"`
@@ -109,6 +110,7 @@ func (t Table) ToJSONObject() TableJSON {
 		Indexes:          t.Indexes,
 		Constraints:      t.Constraints,
 		Triggers:         t.Triggers,
+		RowSecurity:      t.RowSecurity,
 		Def:              t.Def,
 		Labels:           t.Labels,
 		ReferencedTables: referencedTables,
@@ -211,6 +213,7 @@ func (t *Table) UnmarshalJSON(data []byte) error {
 		Indexes          []*Index      `json:"indexes,omitempty"`
 		Constraints      []*Constraint `json:"constraints,omitempty"`
 		Triggers         []*Trigger    `json:"triggers,omitempty"`
+		RowSecurity      *RowSecurity  `json:"row_security,omitempty"`
 		Def              string        `json:"def,omitempty"`
 		Labels           Labels        `json:"labels,omitempty"`
 		ReferencedTables []string      `json:"referenced_tables,omitempty"`
@@ -226,6 +229,7 @@ func (t *Table) UnmarshalJSON(data []byte) error {
 	t.Indexes = s.Indexes
 	t.Constraints = s.Constraints
 	t.Triggers = s.Triggers
+	t.RowSecurity = s.RowSecurity
 	t.Def = s.Def
 	t.Labels = s.Labels
 	for _, rt := range s.ReferencedTables {

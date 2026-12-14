@@ -95,6 +95,14 @@ func (p *Postgres) Analyze(s *schema.Schema) (err error) {
 
 	s.Driver.Meta.SearchPaths = splitPaths
 
+	var rowSecurity map[uint64]*schema.RowSecurity
+	if !p.rsMode {
+		rowSecurity, err = p.rowSecurity()
+		if err != nil {
+			return err
+		}
+	}
+
 	fullTableNames := []string{}
 
 	// tables
@@ -142,9 +150,10 @@ ORDER BY oid`)
 		fullTableNames = append(fullTableNames, name)
 
 		table := &schema.Table{
-			Name:    name,
-			Type:    tableType,
-			Comment: tableComment.String,
+			Name:        name,
+			Type:        tableType,
+			Comment:     tableComment.String,
+			RowSecurity: rowSecurity[tableOid],
 		}
 
 		// (materialized) view definition
