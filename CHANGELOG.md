@@ -1,5 +1,28 @@
 # Changelog
 
+## [v1.97.1](https://github.com/k1LoW/tbls/compare/v1.97.0...v1.97.1) - 2026-12-15
+
+### New Features 🎉
+- feat: pass TBLS_DSN and TBLS_CONFIG_PATH to subcommands when the schema cannot be loaded by @k1LoW in https://github.com/k1LoW/tbls/pull/913
+### Fix bug 🐛
+- Fix PostgreSQL temporal foreign key parsing by @draarivpatel-ui in https://github.com/k1LoW/tbls/pull/906
+- fix(md): escape table comments in the tables list by @Adham-Kiwan in https://github.com/k1LoW/tbls/pull/910
+- fix(sqlite): resolve foreign keys that omit the parent columns to the parent primary key by @mansur-akhmadi in https://github.com/k1LoW/tbls/pull/908
+- fix: set the table of indexes and constraints in the MongoDB and DynamoDB drivers by @k1LoW in https://github.com/k1LoW/tbls/pull/924
+- fix: infer child cardinality from a primary key subset of a composite foreign key by @k1LoW in https://github.com/k1LoW/tbls/pull/925
+- fix(mysql): keep long index and constraint definitions intact by @k1LoW in https://github.com/k1LoW/tbls/pull/926
+### Other Changes
+- fix: use crypto_zcash for the BigQuery test and sample by @k1LoW in https://github.com/k1LoW/tbls/pull/903
+- chore: mark the JSON file path in AnalyzeJSONStringOrFile as a gosec false positive by @k1LoW in https://github.com/k1LoW/tbls/pull/909
+- fix(sqlite): include generated columns by @jayhemnani9910 in https://github.com/k1LoW/tbls/pull/902
+- test(postgres): verify temporal foreign keys against PostgreSQL 18 by @k1LoW in https://github.com/k1LoW/tbls/pull/919
+- chore(deps): bump the dependencies group with 11 updates by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/914
+- fix: output an empty array for index columns in JSON instead of null by @fredrikblau in https://github.com/k1LoW/tbls/pull/911
+- Infer child cardinality from a unique subset of a composite foreign key by @anlonely in https://github.com/k1LoW/tbls/pull/916
+- fix(mysql): include functional indexes by @jayhemnani9910 in https://github.com/k1LoW/tbls/pull/917
+- fix(postgres): document virtual generated columns by @Manoj7ar in https://github.com/k1LoW/tbls/pull/921
+- test(postgres): define the virtual generated column table in the PostgreSQL 18 DDL by @k1LoW in https://github.com/k1LoW/tbls/pull/927
+
 ## [v1.97.1](https://github.com/k1LoW/tbls/compare/v1.97.0...v1.97.1) - 2026-11-27
 
 ### New Features 🎉
