@@ -322,6 +322,15 @@ func (s *Schema) HasTableWithLabels() bool {
 	return false
 }
 
+func (s *Schema) HasFunctionWithComment() bool {
+	for _, f := range s.Functions {
+		if f.Comment != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // Sort schema tables, columns, relations, constrains, and viewpoints.
 func (s *Schema) Sort() error {
 	for _, t := range s.Tables {
