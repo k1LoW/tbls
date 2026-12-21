@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"testing"
 
@@ -370,5 +371,46 @@ func TestLongIndexAndConstraintDefinitions(t *testing.T) {
 	}
 	if diff := cmp.Diff(cols, fk.ReferencedColumns); diff != "" {
 		t.Errorf("foreign key referenced columns (-want +got):\n%s", diff)
+	}
+}
+
+func TestFunctionComment(t *testing.T) {
+	defer func() {
+		_, _ = db.Exec(`DROP PROCEDURE IF EXISTS tbls_proc_comment`)
+		_, _ = db.Exec(`DROP FUNCTION IF EXISTS tbls_fn_nocomment`)
+	}()
+	if _, err := db.Exec(`CREATE PROCEDURE tbls_proc_comment() COMMENT 'proc comment' BEGIN SELECT 1; END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE FUNCTION tbls_fn_nocomment() RETURNS int DETERMINISTIC RETURN 1`); err != nil {
+		t.Fatal(err)
+	}
+
+	sc := &schema.Schema{Name: "testdb"}
+	driver, err := New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Analyze(sc); err != nil {
+		t.Fatal(err)
+	}
+
+	got := map[string]string{}
+	var names []string
+	for _, f := range sc.Functions {
+		got[f.Name] = f.Comment
+		names = append(names, f.Name)
+	}
+	if !sort.StringsAreSorted(names) {
+		t.Errorf("functions are not ordered by name: %v", names)
+	}
+	want := map[string]string{
+		"testdb.tbls_proc_comment": "proc comment",
+		"testdb.tbls_fn_nocomment": "",
+		"testdb.GetAllComments":    "Retrieves all rows from the comments table",
+		"testdb.CustomerLevel":     "Determines customer tier (PLATINUM, GOLD, SILVER) based on the credit amount",
+	}
+	if diff := cmp.Diff(got, want); diff != "" {
+		t.Error(diff)
 	}
 }
