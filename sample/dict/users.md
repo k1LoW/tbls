@@ -18,6 +18,8 @@ CREATE TABLE `users` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `username` (`username`),
   UNIQUE KEY `email` (`email`),
+  KEY `users_lower_username_idx` ((lower(`username`))),
+  KEY `users_email_lower_username_idx` (`email`,(lower(`username`))),
   CONSTRAINT `users_chk_1` CHECK ((char_length(`username`) > 4))
 ) ENGINE=InnoDB AUTO_INCREMENT=[Redacted by tbls] DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Users table'
 ```
@@ -26,7 +28,7 @@ CREATE TABLE `users` (
 
 ## カラム一覧
 
-| 名前       | タイプ          | デフォルト値       | Nullable | Extra Definition | 子テーブル                                                                                                       | 親テーブル      | コメント                 |
+| 名前     | タイプ       | デフォルト値 | Nullable | Extra Definition | 子テーブル                                                                                                  | 親テーブル | コメント             |
 | -------- | ------------ | ------------ | -------- | ---------------- | ----------------------------------------------------------------------------------------------------------- | ---------- | -------------------- |
 | id       | int          |              | false    | auto_increment   | [comment_stars](comment_stars.md) [comments](comments.md) [posts](posts.md) [user_options](user_options.md) |            |                      |
 | username | varchar(50)  |              | false    |                  |                                                                                                             |            |                      |
@@ -37,7 +39,7 @@ CREATE TABLE `users` (
 
 ## 制約一覧
 
-| 名前          | タイプ         | 定義                                    |
+| 名前        | タイプ      | 定義                                  |
 | ----------- | ----------- | ------------------------------------- |
 | email       | UNIQUE      | UNIQUE KEY email (email)              |
 | PRIMARY     | PRIMARY KEY | PRIMARY KEY (id)                      |
@@ -46,11 +48,13 @@ CREATE TABLE `users` (
 
 ## INDEX一覧
 
-| 名前       | 定義                                         |
-| -------- | ------------------------------------------ |
-| PRIMARY  | PRIMARY KEY (id) USING BTREE               |
-| email    | UNIQUE KEY email (email) USING BTREE       |
-| username | UNIQUE KEY username (username) USING BTREE |
+| 名前                           | 定義                                                                        |
+| ------------------------------ | --------------------------------------------------------------------------- |
+| users_email_lower_username_idx | KEY users_email_lower_username_idx (email, (lower(`username`))) USING BTREE |
+| users_lower_username_idx       | KEY users_lower_username_idx ((lower(`username`))) USING BTREE              |
+| PRIMARY                        | PRIMARY KEY (id) USING BTREE                                                |
+| email                          | UNIQUE KEY email (email) USING BTREE                                        |
+| username                       | UNIQUE KEY username (username) USING BTREE                                  |
 
 ## ER図
 

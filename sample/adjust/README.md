@@ -51,9 +51,9 @@ Sample PostgreSQL database document.
 
 ## Enums
 
-| Name | Values |
-| ---- | ------- |
-| public.post_types | draft, private, public |
+| Name              | Values                 |
+| ----------------- | ---------------------- |
+| public.post_types | public, private, draft |
 
 ## Relations
 

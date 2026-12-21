@@ -45,8 +45,8 @@
         {
           "name": "_id_",
           "def": "{\"_id\": {\"$numberInt\":\"1\"}}",
-          "table": null,
-          "columns": null,
+          "table": "test.restaurants",
+          "columns": [],
           "comment": "Non-unique, Version 2"
         }
       ]

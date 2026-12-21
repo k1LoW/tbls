@@ -575,7 +575,7 @@
         {
           "name": "posts_user_id_fk",
           "type": "FOREIGN KEY",
-          "def": "FOREIGN KEY (user_id) REFERENCES users (id)",
+          "def": "FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE",
           "table": "posts",
           "referenced_table": "users",
           "columns": [
@@ -680,7 +680,7 @@
         {
           "name": "user_options_user_id_fk",
           "type": "FOREIGN KEY",
-          "def": "FOREIGN KEY (user_id) REFERENCES users (id)",
+          "def": "FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE",
           "table": "user_options",
           "referenced_table": "users",
           "columns": [
@@ -732,6 +732,20 @@
         }
       ],
       "indexes": [
+        {
+          "name": "users_email_lower_username_idx",
+          "def": "KEY users_email_lower_username_idx (email, (lower(`username`))) USING BTREE",
+          "table": "users",
+          "columns": [
+            "email"
+          ]
+        },
+        {
+          "name": "users_lower_username_idx",
+          "def": "KEY users_lower_username_idx ((lower(`username`))) USING BTREE",
+          "table": "users",
+          "columns": []
+        },
         {
           "name": "PRIMARY",
           "def": "PRIMARY KEY (id) USING BTREE",
@@ -792,7 +806,7 @@
           "table": "users"
         }
       ],
-      "def": "CREATE TABLE `users` (\n  `id` int NOT NULL AUTO_INCREMENT,\n  `username` varchar(50) NOT NULL,\n  `password` varchar(50) NOT NULL,\n  `email` varchar(355) NOT NULL COMMENT 'ex. user@example.com',\n  `created` timestamp NOT NULL,\n  `updated` timestamp NULL DEFAULT NULL,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `username` (`username`),\n  UNIQUE KEY `email` (`email`),\n  CONSTRAINT `users_chk_1` CHECK ((char_length(`username`) \u003e 4))\n) ENGINE=InnoDB AUTO_INCREMENT=[Redacted by tbls] DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Users table'"
+      "def": "CREATE TABLE `users` (\n  `id` int NOT NULL AUTO_INCREMENT,\n  `username` varchar(50) NOT NULL,\n  `password` varchar(50) NOT NULL,\n  `email` varchar(355) NOT NULL COMMENT 'ex. user@example.com',\n  `created` timestamp NOT NULL,\n  `updated` timestamp NULL DEFAULT NULL,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `username` (`username`),\n  UNIQUE KEY `email` (`email`),\n  KEY `users_lower_username_idx` ((lower(`username`))),\n  KEY `users_email_lower_username_idx` (`email`,(lower(`username`))),\n  CONSTRAINT `users_chk_1` CHECK ((char_length(`username`) \u003e 4))\n) ENGINE=InnoDB AUTO_INCREMENT=[Redacted by tbls] DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Users table'"
     }
   ],
   "relations": [

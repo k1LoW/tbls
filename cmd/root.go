@@ -100,6 +100,10 @@ Use "{{.CommandPath}} [command] --help" for more information about a command.{{e
 
 var subCmds = []string{}
 
+// errReported marks a failure whose message has already been written, so that Execute
+// exits non-zero without printing it a second time.
+var errReported = errors.New("reported")
+
 // rootCmd represents the base command when called without any subcommands.
 var rootCmd = &cobra.Command{
 	Use:                "tbls",
@@ -128,16 +132,22 @@ var rootCmd = &cobra.Command{
 
 		envs := os.Environ()
 		subCmd := args[0]
+		// The usage text advertises -h and --help, but DisableFlagParsing keeps cobra from
+		// handling them here, so they would otherwise be reported as unknown flags.
+		if subCmd == "-h" || subCmd == "--help" {
+			cmd.HelpFunc()(cmd, args)
+			return nil
+		}
 		bin, err := safeexec.LookPath(version.Name + "-" + subCmd)
 		if err != nil {
 			if strings.HasPrefix(subCmd, "-") {
 				cmd.PrintErrf("Error: unknown flag: '%s'\n", subCmd)
 				cmd.HelpFunc()(cmd, args)
-				return nil
+				return errReported
 			}
 			cmd.PrintErrf("Error: unknown command \"%s\" for \"%s\"\n", subCmd, version.Name)
 			cmd.PrintErrf("Run '%s --help' for usage.\n", version.Name)
-			return nil
+			return errReported
 		}
 		args = args[1:]
 
@@ -153,10 +163,16 @@ var rootCmd = &cobra.Command{
 			return err
 		}
 
+		envs = append(envs, fmt.Sprintf("TBLS_DSN=%s", cfg.DSN.URL))
+		envs = append(envs, fmt.Sprintf("TBLS_CONFIG_PATH=%s", cfg.Path))
+
 		s, err := getSchemaFromJSONorDSN(cfg)
-		if err == nil {
-			envs = append(envs, fmt.Sprintf("TBLS_DSN=%s", cfg.DSN.URL))
-			envs = append(envs, fmt.Sprintf("TBLS_CONFIG_PATH=%s", cfg.Path))
+		if err != nil {
+			// The subcommand still runs because some subcommands can work from the config
+			// and the DSN alone. Only the reason is reported, since a subcommand that needs
+			// the schema can only see that TBLS_SCHEMA is missing.
+			cmd.PrintErrf("Warning: TBLS_SCHEMA is not set because the schema could not be loaded: %v\n", err)
+		} else {
 			o := json.New(true)
 			tmpfile, err := os.CreateTemp("", "TBLS_SCHEMA")
 			if err != nil {
@@ -190,7 +206,9 @@ func Execute() {
 	}
 
 	if err := rootCmd.Execute(); err != nil {
-		printError(err)
+		if !errors.Is(err, errReported) {
+			printError(err)
+		}
 		os.Exit(1)
 	}
 }

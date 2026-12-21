@@ -121,7 +121,11 @@ ORDER BY oid`)
 	}
 	defer tableRows.Close()
 
-	relations := []*schema.Relation{}
+	type foreignKey struct {
+		table      *schema.Table
+		constraint *schema.Constraint
+	}
+	var foreignKeys []foreignKey
 
 	tables := []*schema.Table{}
 	for tableRows.Next() {
@@ -200,11 +204,7 @@ ORDER BY oid`)
 			}
 
 			if constraintType == "f" {
-				relation := &schema.Relation{
-					Table: table,
-					Def:   constraintDef,
-				}
-				relations = append(relations, relation)
+				foreignKeys = append(foreignKeys, foreignKey{table: table, constraint: constraint})
 			}
 			constraints = append(constraints, constraint)
 		}
@@ -218,7 +218,7 @@ FROM pg_trigger AS trig
 LEFT JOIN pg_description AS descr ON trig.oid = descr.objoid
 WHERE tgisinternal = false
 AND tgrelid = $1::oid
-ORDER BY tgrelid
+ORDER BY trig.oid
 `, tableOid)
 			if err != nil {
 				return errors.WithStack(err)
@@ -282,6 +282,8 @@ ORDER BY tgrelid
 				column.Default = columnDefaultOrGenerated
 			case "s":
 				column.ExtraDef = fmt.Sprintf("GENERATED ALWAYS AS %s STORED", columnDefaultOrGenerated.String)
+			case "v":
+				column.ExtraDef = fmt.Sprintf("GENERATED ALWAYS AS %s VIRTUAL", columnDefaultOrGenerated.String)
 			default:
 				return fmt.Errorf("unsupported pg_attribute.attrgenerated '%s'", attrgenerated.String)
 			}
@@ -339,11 +341,22 @@ ORDER BY tgrelid
 	s.Tables = tables
 
 	// Relations
-	for _, r := range relations {
-		strColumns, strParentTable, strParentColumns, err := parseFK(r.Def)
-		if err != nil {
-			return err
+	relations := make([]*schema.Relation, 0, len(foreignKeys))
+	for _, fk := range foreignKeys {
+		con := fk.constraint
+		strColumns, strParentTable, strParentColumns := con.Columns, *con.ReferencedTable, con.ReferencedColumns
+		if p.rsMode {
+			var err error
+			strColumns, strParentTable, strParentColumns, err = parseFK(con.Def)
+			if err != nil {
+				return err
+			}
+			strParentTable, err = detectFullTableName(strParentTable, s.Driver.Meta.SearchPaths, fullTableNames)
+			if err != nil {
+				return err
+			}
 		}
+		r := &schema.Relation{Table: fk.table, Def: con.Def}
 		for _, c := range strColumns {
 			column, err := r.Table.FindColumnByName(c)
 			if err != nil {
@@ -353,11 +366,6 @@ ORDER BY tgrelid
 			column.ParentRelations = append(column.ParentRelations, r)
 		}
 
-		dn, err := detectFullTableName(strParentTable, s.Driver.Meta.SearchPaths, fullTableNames)
-		if err != nil {
-			return err
-		}
-		strParentTable = dn
 		parentTable, err := s.FindTableByName(strParentTable)
 		if err != nil {
 			return err
@@ -371,6 +379,7 @@ ORDER BY tgrelid
 			r.ParentColumns = append(r.ParentColumns, column)
 			column.ChildRelations = append(column.ChildRelations, r)
 		}
+		relations = append(relations, r)
 	}
 
 	s.Relations = relations
@@ -513,12 +522,13 @@ func (p *Postgres) getEnums() ([]*schema.Enum, error) {
 		return enums, nil
 	}
 
-	enumsResult, err := p.db.Query(`SELECT n.nspname, t.typname AS enum_name, ARRAY_AGG(e.enumlabel) AS enum_values
+	enumsResult, err := p.db.Query(`SELECT n.nspname, t.typname AS enum_name, ARRAY_AGG(e.enumlabel ORDER BY e.enumsortorder) AS enum_values
 											FROM pg_type t, pg_enum e, pg_catalog.pg_namespace n
 											WHERE t.typcategory = 'E'
 											  AND t.oid = e.enumtypid
 											  AND n.oid = t.typnamespace
-											GROUP BY n.nspname, t.typname `)
+											GROUP BY n.nspname, t.typname, t.oid
+											ORDER BY t.oid`)
 
 	if err != nil {
 		return nil, errors.WithStack(err)
@@ -664,17 +674,18 @@ SELECT
   ELSE pg_get_constraintdef(cons.oid)
   END AS def,
   cons.contype AS type,
-  fcls.relname,
+  fns.nspname || '.' || fcls.relname,
   (SELECT ARRAY_AGG(attr.attname ORDER BY ARRAY_POSITION(cons.conkey, attr.attnum)) FROM pg_attribute AS attr WHERE attr.attrelid = cons.conrelid AND attr.attnum = ANY(cons.conkey)),
   (SELECT ARRAY_AGG(fattr.attname ORDER BY ARRAY_POSITION(cons.confkey, fattr.attnum)) FROM pg_attribute AS fattr WHERE fattr.attrelid = cons.confrelid AND fattr.attnum = ANY(cons.confkey)),
   descr.description AS comment
 FROM pg_constraint AS cons
 LEFT JOIN pg_trigger AS trig ON trig.tgconstraint = cons.oid AND NOT trig.tgisinternal
 LEFT JOIN pg_class AS fcls ON cons.confrelid = fcls.oid
+LEFT JOIN pg_namespace AS fns ON fcls.relnamespace = fns.oid
 LEFT JOIN pg_description AS descr ON cons.oid = descr.objoid
 WHERE
 cons.conrelid = $1::oid
-GROUP BY cons.conindid, cons.conname, cons.contype, cons.oid, trig.oid, fcls.relname, descr.description, cons.conkey, cons.confkey, cons.conrelid, cons.confrelid
+GROUP BY cons.conindid, cons.conname, cons.contype, cons.oid, trig.oid, fns.nspname, fcls.relname, descr.description, cons.conkey, cons.confkey, cons.conrelid, cons.confrelid
 ORDER BY cons.conindid, cons.conname`
 }
 
@@ -767,12 +778,14 @@ func parseFK(def string) (_ []string, _ string, _ []string, err error) {
 	}
 	strColumns := []string{}
 	for _, c := range strings.Split(result[0][1], ", ") {
-		strColumns = append(strColumns, strings.ReplaceAll(c, `"`, ""))
+		column := strings.ReplaceAll(strings.TrimPrefix(c, "PERIOD "), `"`, "")
+		strColumns = append(strColumns, column)
 	}
 	strParentTable := strings.ReplaceAll(result[0][2], `"`, "")
 	strParentColumns := []string{}
 	for _, c := range strings.Split(result[0][3], ", ") {
-		strParentColumns = append(strParentColumns, strings.ReplaceAll(c, `"`, ""))
+		column := strings.ReplaceAll(strings.TrimPrefix(c, "PERIOD "), `"`, "")
+		strParentColumns = append(strParentColumns, column)
 	}
 	return strColumns, strParentTable, strParentColumns, nil
 }

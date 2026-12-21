@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"text/template"
@@ -122,7 +121,7 @@ func (m *Md) OutputViewpoint(wr io.Writer, i int, v *schema.Viewpoint) error {
 		}
 		templateData["erDiagram"] = fmt.Sprintf("```mermaid\n%s```", buf.String())
 	default:
-		templateData["erDiagram"] = fmt.Sprintf("![er](%sviewpoint-%d.%s)", m.config.BaseURL, i, m.config.ER.Format)
+		templateData["erDiagram"] = fmt.Sprintf("![er](%s%s.%s)", m.config.BaseURL, mdurl.Encode(schema.ViewpointName(v.ID, i)), m.config.ER.Format)
 	}
 	if err := tmpl.Execute(wr, templateData); err != nil {
 		return errors.WithStack(err)
@@ -184,7 +183,7 @@ func Output(s *schema.Schema, c *config.Config, force bool) (e error) {
 
 	// viewpoints
 	for i, v := range s.Viewpoints {
-		fn := fmt.Sprintf("viewpoint-%d.md", i)
+		fn := fmt.Sprintf("%s.md", schema.ViewpointName(v.ID, i))
 		f, err := os.Create(filepath.Clean(filepath.Join(fullPath, fn)))
 		if err != nil {
 			_ = f.Close()
@@ -393,8 +392,8 @@ func DiffSchemaAndDocs(docPath string, s *schema.Schema, c *config.Config) (stri
 	// viewpoints
 	for i, v := range s.Viewpoints {
 		buf := new(bytes.Buffer)
-		n := fmt.Sprintf("viewpoint-%d", i)
-		fn := fmt.Sprintf("viewpoint-%d.md", i)
+		n := schema.ViewpointName(v.ID, i)
+		fn := fmt.Sprintf("%s.md", n)
 		to := fmt.Sprintf("%s %s", mdsn, n)
 		if err := md.OutputViewpoint(buf, i, v); err != nil {
 			return "", errors.WithStack(err)
@@ -523,7 +522,7 @@ func (m *Md) makeSchemaTemplateData(s *schema.Schema) map[string]interface{} {
 	viewpointsData := m.viewpointsData(s.Viewpoints, number, adjust, showOnlyFirstParagraph)
 
 	// Enums
-	enumData := m.enumData(s.Enums)
+	enumData := m.enumData(s.Enums, number, adjust)
 
 	return map[string]interface{}{
 		"Schema":     s,
@@ -565,7 +564,12 @@ func (m *Md) makeTableTemplateData(t *schema.Table) map[string]interface{} {
 			if _, ok := cEncountered[r.Table.Name]; ok {
 				continue
 			}
-			childRelations = append(childRelations, fmt.Sprintf("[%s](%s%s.md)", r.Table.Name, m.config.BaseURL, mdurl.Encode(r.Table.Name)))
+			// For external tables, display the name without creating a link
+			if r.Table.External {
+				childRelations = append(childRelations, r.Table.Name)
+			} else {
+				childRelations = append(childRelations, fmt.Sprintf("[%s](%s%s.md)", r.Table.Name, m.config.BaseURL, mdurl.Encode(r.Table.Name)))
+			}
 			cEncountered[r.Table.Name] = true
 		}
 		parentRelations := []string{}
@@ -574,14 +578,19 @@ func (m *Md) makeTableTemplateData(t *schema.Table) map[string]interface{} {
 			if _, ok := pEncountered[r.ParentTable.Name]; ok {
 				continue
 			}
-			parentRelations = append(parentRelations, fmt.Sprintf("[%s](%s%s.md)", r.ParentTable.Name, m.config.BaseURL, mdurl.Encode(r.ParentTable.Name)))
+			// For external tables, display the name without creating a link
+			if r.ParentTable.External {
+				parentRelations = append(parentRelations, r.ParentTable.Name)
+			} else {
+				parentRelations = append(parentRelations, fmt.Sprintf("[%s](%s%s.md)", r.ParentTable.Name, m.config.BaseURL, mdurl.Encode(r.ParentTable.Name)))
+			}
 			pEncountered[r.ParentTable.Name] = true
 		}
 
 		data := []string{
-			c.Name,
-			c.Type,
-			c.Default.String,
+			mdEscRep.Replace(c.Name),
+			mdEscRep.Replace(c.Type),
+			mdEscRep.Replace(c.Default.String),
 			fmt.Sprintf("%v", c.Nullable),
 		}
 		adjustData(&data, t.ShowColumn(schema.ColumnExtraDef, hideColumns), mdEscRep.Replace(c.ExtraDef))
@@ -609,7 +618,7 @@ func (m *Md) makeTableTemplateData(t *schema.Table) map[string]interface{} {
 			desc = output.ShowOnlyFirstParagraph(desc)
 		}
 		data := []string{
-			fmt.Sprintf("[%s](viewpoint-%d.md)", v.Name, v.Index),
+			fmt.Sprintf("[%s](%s.md)", v.Name, mdurl.Encode(schema.ViewpointName(v.ID, v.Index))),
 			desc,
 		}
 
@@ -823,7 +832,7 @@ func (m *Md) tablesData(tables []*schema.Table, number, adjust, showOnlyFirstPar
 		d := []string{
 			fmt.Sprintf("[%s](%s%s.md)", t.Name, m.config.BaseURL, mdurl.Encode(t.Name)),
 			fmt.Sprintf("%d", len(t.Columns)),
-			comment,
+			mdEscRep.Replace(comment),
 			t.Type,
 		}
 		if hasTableWithLabels {
@@ -880,7 +889,7 @@ func (m *Md) functionsData(functions []*schema.Function, number, adjust bool) []
 	return data
 }
 
-func (m *Md) enumData(enums []*schema.Enum) [][]string {
+func (m *Md) enumData(enums []*schema.Enum, number, adjust bool) [][]string {
 	data := [][]string{}
 
 	if len(enums) == 0 {
@@ -898,12 +907,19 @@ func (m *Md) enumData(enums []*schema.Enum) [][]string {
 	)
 
 	for _, e := range enums {
-		sort.Strings(e.Values)
 		d := []string{
 			e.Name,
 			strings.Join(e.Values, ", "),
 		}
 		data = append(data, d)
+	}
+
+	if number {
+		data = m.addNumberToTable(data)
+	}
+
+	if adjust {
+		data = adjustTable(data)
 	}
 
 	return data
@@ -927,7 +943,7 @@ func (m *Md) viewpointsData(viewpoints []*schema.Viewpoint, number, adjust, show
 			desc = output.ShowOnlyFirstParagraph(desc)
 		}
 		d := []string{
-			fmt.Sprintf("[%s](%sviewpoint-%d.md)", v.Name, m.config.BaseURL, i),
+			fmt.Sprintf("[%s](%s%s.md)", v.Name, m.config.BaseURL, mdurl.Encode(schema.ViewpointName(v.ID, i))),
 			desc,
 		}
 		data = append(data, d)
@@ -966,7 +982,7 @@ func adjustTable(data [][]string) [][]string {
 			if i == 1 {
 				data[i][j] = strings.Repeat("-", w[j])
 			} else {
-				data[i][j] = fmt.Sprintf(fmt.Sprintf("%%-%ds", w[j]), r.Replace(data[i][j]))
+				data[i][j] = runewidth.FillRight(r.Replace(data[i][j]), w[j])
 			}
 		}
 	}

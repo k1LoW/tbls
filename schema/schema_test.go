@@ -241,6 +241,86 @@ func TestSchema_Sort(t *testing.T) {
 	}
 }
 
+func TestSchema_SortParentRelationsByParentTable(t *testing.T) {
+	// format.sort must order the Parents column by the referenced parent
+	// table name. Relation.Table is the child; sorting on it is a no-op
+	// when every relation on a column shares the same child table (#876).
+	child := &Table{Name: "child"}
+	parentB := &Table{Name: "b"}
+	parentA := &Table{Name: "a"}
+	col := &Column{Name: "fk"}
+	child.Columns = []*Column{col}
+	relB := &Relation{Table: child, ParentTable: parentB, Columns: []*Column{col}, ParentColumns: []*Column{}}
+	relA := &Relation{Table: child, ParentTable: parentA, Columns: []*Column{col}, ParentColumns: []*Column{}}
+	// Intentionally out of name order (b before a), as OID/creation order often is.
+	col.ParentRelations = []*Relation{relB, relA}
+
+	s := &Schema{Name: "test", Tables: []*Table{child, parentB, parentA}, Relations: []*Relation{relB, relA}}
+	if err := s.Sort(); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, len(col.ParentRelations))
+	for i, r := range col.ParentRelations {
+		got[i] = r.ParentTable.Name
+	}
+	want := []string{"a", "b"}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("ParentRelations order (-want +got):\n%s", diff)
+	}
+}
+
+func TestSchema_SortRelationsOfSameChildTable(t *testing.T) {
+	child := &Table{Name: "child"}
+	parentA := &Table{Name: "a"}
+	parentB := &Table{Name: "b"}
+	x, y := &Column{Name: "x"}, &Column{Name: "y"}
+	id, code := &Column{Name: "id"}, &Column{Name: "code"}
+	child.Columns = []*Column{x, y}
+	parentA.Columns = []*Column{id, code}
+	parentB.Columns = []*Column{id}
+
+	toB := &Relation{Table: child, Columns: []*Column{x}, ParentTable: parentB, ParentColumns: []*Column{id}}
+	yToA := &Relation{Table: child, Columns: []*Column{y}, ParentTable: parentA, ParentColumns: []*Column{id}}
+	xToAID := &Relation{Table: child, Columns: []*Column{x}, ParentTable: parentA, ParentColumns: []*Column{id}}
+	xToACode := &Relation{Table: child, Columns: []*Column{x}, ParentTable: parentA, ParentColumns: []*Column{code}}
+	want := []*Relation{xToACode, xToAID, yToA, toB}
+
+	for _, relations := range [][]*Relation{
+		{toB, yToA, xToAID, xToACode},
+		{xToAID, toB, xToACode, yToA},
+	} {
+		s := &Schema{Name: "test", Tables: []*Table{child, parentA, parentB}, Relations: relations}
+		if err := s.Sort(); err != nil {
+			t.Fatal(err)
+		}
+		for i, r := range s.Relations {
+			if r != want[i] {
+				t.Errorf("relations[%d]: got %s(%s) -> %s(%s)", i, r.Table.Name, r.Columns[0].Name, r.ParentTable.Name, r.ParentColumns[0].Name)
+			}
+		}
+	}
+}
+
+func TestSchema_SortEnums(t *testing.T) {
+	s := &Schema{
+		Name: "test",
+		Enums: []*Enum{
+			{Name: "public.status", Values: []string{"pending", "paid", "shipped"}},
+			{Name: "public.kind", Values: []string{"b", "a"}},
+		},
+	}
+	if err := s.Sort(); err != nil {
+		t.Fatal(err)
+	}
+	want := []*Enum{
+		{Name: "public.kind", Values: []string{"b", "a"}},
+		{Name: "public.status", Values: []string{"pending", "paid", "shipped"}},
+	}
+	if diff := cmp.Diff(s.Enums, want); diff != "" {
+		t.Error(diff)
+	}
+}
+
 func TestRepair(t *testing.T) {
 	got := &Schema{}
 	f, err := os.Open(filepath.Join(testdataDir(), "test_repair.golden"))
@@ -274,6 +354,20 @@ func TestRepair(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, want2, nil); diff != "" {
 		t.Errorf("%s", diff)
+	}
+}
+
+func TestIndexMarshalJSONColumns(t *testing.T) {
+	// An expression index has no column names; columns must still be an array.
+	table := "t"
+	b, err := json.Marshal(&Index{Name: "idx", Def: "CREATE INDEX idx ON t (lower(name))", Table: &table})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(b)
+	want := `{"name":"idx","def":"CREATE INDEX idx ON t (lower(name))","table":"t","columns":[]}`
+	if got != want {
+		t.Errorf("got %s\nwant %s", got, want)
 	}
 }
 
@@ -466,4 +560,65 @@ func TestViewpointsMerge(t *testing.T) {
 			t.Errorf("expected 2 viewpoints, got %d", len(vs))
 		}
 	})
+}
+
+func TestViewpointName(t *testing.T) {
+	tests := []struct {
+		id    string
+		index int
+		want  string
+	}{
+		{"", 0, "viewpoint-0"},
+		{"", 3, "viewpoint-3"},
+		{"overview", 0, "viewpoint-overview"},
+		{"概要", 1, "viewpoint-概要"},
+		{"../../pwned", 2, "viewpoint-2"}, // path separators fall back to index
+		{`a\b`, 4, "viewpoint-4"},         // backslash falls back to index
+	}
+	for _, tt := range tests {
+		if got := ViewpointName(tt.id, tt.index); got != tt.want {
+			t.Errorf("ViewpointName(%q, %d) = %q, want %q", tt.id, tt.index, got, tt.want)
+		}
+	}
+}
+
+func TestFindViewpoint(t *testing.T) {
+	s := &Schema{
+		Viewpoints: Viewpoints{
+			&Viewpoint{ID: "overview", Name: "Overview"},
+			&Viewpoint{Name: "No ID"},
+		},
+	}
+	tests := []struct {
+		locator   string
+		wantErr   bool
+		want      string
+		wantIndex int
+	}{
+		{"overview", false, "Overview", 0}, // by id
+		{"0", false, "Overview", 0},         // by index
+		{"1", false, "No ID", 1},            // by index
+		{"unknown", true, "", 0},            // unknown id and not a number
+		{"2", true, "", 0},                  // index out of range
+		{"-1", true, "", 0},                 // negative index
+	}
+	for _, tt := range tests {
+		v, index, err := s.FindViewpoint(tt.locator)
+		if tt.wantErr {
+			if err == nil {
+				t.Errorf("FindViewpoint(%q) expected error, got nil", tt.locator)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("FindViewpoint(%q) unexpected error: %v", tt.locator, err)
+			continue
+		}
+		if v.Name != tt.want {
+			t.Errorf("FindViewpoint(%q) = %q, want %q", tt.locator, v.Name, tt.want)
+		}
+		if index != tt.wantIndex {
+			t.Errorf("FindViewpoint(%q) index = %d, want %d", tt.locator, index, tt.wantIndex)
+		}
+	}
 }

@@ -409,6 +409,27 @@ comments:
 dsn: my://dbuser:dbpass@hostname:3306/dbname
 ```
 
+#### SSL/TLS
+
+For PostgreSQL, MySQL, MariaDB and Microsoft SQL Server, the `tls:` section of `dsn:` configures SSL/TLS using certificate files:
+
+```yaml
+# .tbls.yml
+dsn:
+  url: my://dbuser:dbpass@hostname:3306/dbname
+  tls:
+    ca: /path/to/ca.pem
+    cert: /path/to/client-cert.pem
+    key: /path/to/client-key.pem
+    verify: identity
+```
+
+- `ca` verifies the server certificate chain without hostname verification (like `mysql --ssl-mode=VERIFY_CA`).
+- `verify: identity` also verifies the hostname (like `mysql --ssl-mode=VERIFY_IDENTITY`).
+- `cert` and `key` present a client certificate, and must be set together. Without `ca` or `verify: identity` the connection is encrypted but the server is not verified.
+- Empty values are treated as absent, so settings like `ca: ${MYSQL_SSL_CA}` work unchanged when the environment variables are not set. Paired settings (`cert`/`key`) must be set or unset together.
+- Native TLS DSN parameters that contradict these settings (e.g. `sslmode=disable`, `encrypt=disable`, `trustservercertificate=true`, `tls=preferred`) are rejected with an error instead of being silently overridden. `tls=true` keeps full verification, and `tls=skip-verify` is upgraded to the requested verification level.
+
 #### Support Datasource
 
 tbls supports the following databases/datasources.
@@ -431,6 +452,8 @@ For example:
 dsn: pg://dbuser:dbpass@hostname:5432/dbname?sslmode=disable
 ```
 
+The `dsn.tls` settings map to `sslrootcert`, `sslcert` and `sslkey`, with `sslmode=verify-ca` (or `sslmode=verify-full` when `verify: identity` is set). An explicit verifying `sslmode` (`require`, `verify-ca`, `verify-full`) is kept. Certificate paths containing spaces are not supported.
+
 **MySQL:**
 
 ```yaml
@@ -449,6 +472,16 @@ For example:
 ```yaml
 dsn: my://dbuser:dbpass@hostname:3306/dbname?hide_auto_increment
 ```
+
+Each `--ssl-mode` of the mysql client maps to a DSN parameter or `dsn.tls` settings (see the SSL/TLS section) as follows:
+
+| `--ssl-mode` | tbls configuration |
+| --- | --- |
+| `DISABLED` | `?tls=false` |
+| `PREFERRED` | `?tls=preferred` |
+| `REQUIRED` | `?tls=skip-verify` |
+| `VERIFY_CA` | `tls:` with `ca: /path/to/ca.pem` |
+| `VERIFY_IDENTITY` | `tls:` with `ca: /path/to/ca.pem` and `verify: identity` |
 
 **MariaDB:**
 
@@ -550,6 +583,32 @@ dsn: sqlserver://DbUser:SQLServer-DbPassw0rd@hostname:1433/testdb
 # .tbls.yml
 dsn: ms://DbUser:SQLServer-DbPassw0rd@localhost:1433/testdb
 ```
+
+SQL Server **2017 or later** with a **database compatibility level of 110 or higher** is required. Schema introspection uses `STRING_AGG`, which is unavailable on SQL Server 2016 and earlier, and its `WITHIN GROUP (ORDER BY ...)` clause needs compatibility level 110+. A database migrated onto a newer server but left at level 100 fails with `Incorrect syntax near '('`; raise it with `ALTER DATABASE <name> SET COMPATIBILITY_LEVEL = 110` (or higher).
+
+**Azure SQL / Microsoft Fabric Warehouse (Experimental):**
+
+Azure AD Service Principal authentication (credentials in userinfo):
+```yaml
+# .tbls.yml
+dsn: azuresql://<client-id>@<tenant-id>:<client-secret>@myworkspace.datawarehouse.fabric.microsoft.com/mydb
+```
+
+Azure AD Default authentication (picks up `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_CLIENT_SECRET`, Azure CLI, or Managed Identity):
+```yaml
+# .tbls.yml
+dsn: azuresql://myworkspace.datawarehouse.fabric.microsoft.com/mydb
+```
+
+Supported DSN formats and parameters:
+- Database name can be provided in the URL path (`/mydb`) or via the `database` query parameter (`?database=mydb`).
+- `fedauth`: authentication type. If omitted, defaults to `ActiveDirectoryServicePrincipal` when credentials are provided in userinfo, or `ActiveDirectoryDefault` otherwise.
+- Tenant ID in userinfo is optional (`azuresql://<client-id>:<client-secret>@host/mydb`), resolved from the server if omitted.
+- Other supported `fedauth` modes include `ActiveDirectoryPassword`, `ActiveDirectoryMSI`, etc.
+
+See also: https://github.com/microsoft/go-mssqldb
+
+The `dsn.tls.ca` setting maps to `certificate` with `encrypt=true` and `trustservercertificate=false` (go-mssqldb always verifies the hostname when encryption is on). The certificate file must have a `.pem` or `.der` extension. An explicit `encrypt=strict` is kept. Client certificates (`cert`/`key`) are not supported by the driver.
 
 **Amazon DynamoDB:**
 
@@ -1097,6 +1156,7 @@ You can also define groups of tables within viewpoints.
 
 viewpoints:
   -
+    id: comments-on-post
     name: comments on post
     desc: Users can comment on each post multiple times and put a star on each comment.
     tables:
@@ -1122,6 +1182,8 @@ viewpoints:
           - post_comment_stars
 
 ```
+
+`id` is optional. When set, it is used as the suffix of the viewpoint output file name (e.g. `viewpoint-comments-on-post.md`) instead of the index, so the file name stays stable regardless of the viewpoint order. `id` must be unique and must not contain path separators (`/` or `\`). It is also used to specify the viewpoint in `tbls out --viewpoint`.
 
 ## Output formats
 
@@ -1155,6 +1217,20 @@ $ tbls out -t mermaid -o schema.mmd
 
 ```console
 $ tbls out -t svg --table users --distance 2 -o users.svg
+```
+
+**Viewpoint:**
+
+Output only the schema of a specific viewpoint by specifying its `id` (or index).
+
+```console
+$ tbls out -t svg --viewpoint comments-on-post -o comments-on-post.svg
+```
+
+With `-t md`, the viewpoint document (including groups and the ER diagram inlined as Mermaid) is generated instead of a plain schema document.
+
+```console
+$ tbls out -t md --viewpoint comments-on-post -o comments-on-post.md
 ```
 
 **JSON:**

@@ -55,6 +55,13 @@ func TestAnalyze(t *testing.T) {
 	if want == "" {
 		t.Errorf("got not empty string.")
 	}
+	for _, tbl := range s.Tables {
+		for _, idx := range tbl.Indexes {
+			if idx.Table == nil || *idx.Table != tbl.Name {
+				t.Errorf("index %s of %s: got table %v, want %q", idx.Name, tbl.Name, idx.Table, tbl.Name)
+			}
+		}
+	}
 }
 
 func Test_addColumnType(t *testing.T) {

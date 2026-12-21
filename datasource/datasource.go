@@ -17,7 +17,7 @@ import (
 	"github.com/cli/safeexec"
 	"github.com/k1LoW/errors"
 	"github.com/k1LoW/ghfs"
-	"github.com/k1LoW/go-github-client/v67/factory"
+	"github.com/k1LoW/go-github-client/v90/factory"
 	"github.com/k1LoW/tbls/config"
 	"github.com/k1LoW/tbls/drivers"
 	"github.com/k1LoW/tbls/drivers/clickhouse"
@@ -28,6 +28,7 @@ import (
 	"github.com/k1LoW/tbls/drivers/redshift"
 	"github.com/k1LoW/tbls/drivers/snowflake"
 	"github.com/k1LoW/tbls/drivers/sqlite"
+	_ "github.com/k1LoW/tbls/internal/dburlscheme" // registers the dburl schemes tbls connects with
 	"github.com/k1LoW/tbls/schema"
 	"github.com/xo/dburl"
 )
@@ -37,6 +38,7 @@ var supportDriversWithDburl = []string{
 	"mysql",
 	"sqlite3",
 	"sqlserver",
+	"azuresql",
 	"snowflake",
 	"clickhouse",
 }
@@ -47,6 +49,15 @@ func Analyze(dsn config.DSN) (_ *schema.Schema, err error) {
 		err = errors.WithStack(err)
 	}()
 	urlstr := dsn.URL
+	hasTLS := dsn.TLS != nil
+	if hasTLS {
+		if *dsn.TLS == (config.TLS{}) {
+			return nil, fmt.Errorf("dsn.tls: at least one of ca, cert, key, verify must be set (check that env vars referenced under dsn.tls are set)")
+		}
+		if u, err := dburl.Parse(urlstr); err != nil || !slices.Contains(tlsSupportedDrivers, u.Driver) {
+			return nil, fmt.Errorf("dsn.tls is not supported for this datasource")
+		}
+	}
 	if strings.HasPrefix(urlstr, "https://") || strings.HasPrefix(urlstr, "http://") {
 		return AnalyzeHTTPResource(dsn)
 	}
@@ -71,6 +82,9 @@ func Analyze(dsn config.DSN) (_ *schema.Schema, err error) {
 	if strings.HasPrefix(urlstr, "databricks://") {
 		return AnalyzeDatabricks(urlstr)
 	}
+	if strings.HasPrefix(urlstr, "azuresql://") {
+		return AnalyzeAzureSQL(dsn)
+	}
 	s := &schema.Schema{}
 	u, err := dburl.Parse(urlstr)
 	if err != nil || !slices.Contains(supportDriversWithDburl, u.Driver) {
@@ -83,6 +97,13 @@ func Analyze(dsn config.DSN) (_ *schema.Schema, err error) {
 	splitted := strings.Split(u.Short(), "/")
 	if len(splitted) < 2 {
 		return s, fmt.Errorf("invalid DSN: parse %s -> %#v", urlstr, u)
+	}
+
+	if hasTLS {
+		if err := applyTLSConfig(u, *dsn.TLS); err != nil {
+			return nil, err
+		}
+		urlstr = u.String()
 	}
 
 	opts := []drivers.Option{}
@@ -101,7 +122,7 @@ func Analyze(dsn config.DSN) (_ *schema.Schema, err error) {
 		}
 		u.RawQuery = values.Encode()
 		urlstr = u.String()
-	case "sqlserver":
+	case "sqlserver", "azuresql":
 		values := u.Query()
 		dbname := strings.TrimPrefix(u.Path, "/")
 		values.Add("database", dbname)
@@ -143,7 +164,7 @@ func Analyze(dsn config.DSN) (_ *schema.Schema, err error) {
 	case "sqlite3":
 		s.Name = splitted[len(splitted)-1]
 		driver = sqlite.New(db)
-	case "sqlserver":
+	case "sqlserver", "azuresql":
 		s.Name = splitted[1]
 		driver = mssql.New(db)
 	case "snowflake":
@@ -176,7 +197,7 @@ func AnalyzeHTTPResource(dsn config.DSN) (_ *schema.Schema, err error) {
 		req.Header.Add(k, v)
 	}
 	client := &http.Client{Timeout: time.Duration(10) * time.Second}
-	resp, err := client.Do(req)
+	resp, err := client.Do(req) //nolint:gosec
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +219,7 @@ func AnalyzeGitHubContent(dsn config.DSN) (_ *schema.Schema, err error) {
 	}()
 	splitted := strings.SplitN(strings.TrimPrefix(dsn.URL, "github://"), "/", 3)
 	if len(splitted) != 3 {
-		return nil, fmt.Errorf("invalid dsn: %s", dsn)
+		return nil, fmt.Errorf("invalid dsn: %s", dsn.URL)
 	}
 	s := &schema.Schema{}
 	options := []factory.Option{factory.OwnerRepo(splitted[0] + "/" + splitted[1])}
@@ -261,7 +282,7 @@ func AnalyzeJSONStringOrFile(strOrPath string) (s *schema.Schema, err error) {
 	if strings.HasPrefix(strOrPath, "{") {
 		buf = bytes.NewBufferString(strOrPath)
 	} else {
-		buf, err = os.Open(filepath.Clean(strOrPath))
+		buf, err = os.Open(filepath.Clean(strOrPath)) //nolint:gosec // the path is the JSON file the user asked tbls to read
 		if err != nil {
 			return nil, err
 		}

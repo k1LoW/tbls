@@ -16,13 +16,14 @@ L:
 	for i, a := range args {
 		for _, opt := range opts {
 			switch {
-			case a == opt:
+			// A trailing option has no value. Leave it in remains so that the caller can
+			// report it, rather than reading past the end of args.
+			case a == opt && i+1 < len(args):
 				v = args[i+1]
 				skipNext = true
 				continue L
 			case strings.HasPrefix(a, fmt.Sprintf("%s=", opt)):
-				splited := strings.Split(a, "=")
-				v = splited[1]
+				_, v, _ = strings.Cut(a, "=")
 				continue L
 			}
 		}

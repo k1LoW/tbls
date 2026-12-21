@@ -15,7 +15,7 @@ import (
 )
 
 var reFK = regexp.MustCompile(`FOREIGN KEY \((.+)\) REFERENCES ([^\s\)]+)\s?\(([^\)]+)\)`)
-var reFTS = regexp.MustCompile(`(?i)USING\s+fts([34])`)
+var reFTS = regexp.MustCompile(`(?i)USING\s+fts([345])`)
 
 var shadowTables []string
 
@@ -77,18 +77,33 @@ WHERE name != 'sqlite_sequence' AND (type = 'table' OR type = 'view');`)
 		}
 
 		if reFTS.MatchString(tableDef) {
-			tableType = "virtual table"
-			matches := reFTS.FindStringSubmatch(tableDef)
-			if len(matches) < 1 {
-				return fmt.Errorf("can not parse table definition: %s", tableDef)
-			}
-			shadowTables = append(shadowTables, fmt.Sprintf("%s_content", tableName))
-			shadowTables = append(shadowTables, fmt.Sprintf("%s_segdir", tableName))
-			shadowTables = append(shadowTables, fmt.Sprintf("%s_segments", tableName))
-			if matches[1] == "4" {
-				shadowTables = append(shadowTables, fmt.Sprintf("%s_stat", tableName))
-				shadowTables = append(shadowTables, fmt.Sprintf("%s_docsize", tableName))
-			}
+		    tableType = "virtual table"
+		    matches := reFTS.FindStringSubmatch(tableDef)
+		    if len(matches) < 1 {
+		        return fmt.Errorf("can not parse table definition: %s", tableDef)
+		    }
+
+		    switch matches[1] {
+		    case "3":
+		        // FTS3 shadow tables
+		        shadowTables = append(shadowTables, fmt.Sprintf("%s_content", tableName))
+		        shadowTables = append(shadowTables, fmt.Sprintf("%s_segdir", tableName))
+		        shadowTables = append(shadowTables, fmt.Sprintf("%s_segments", tableName))
+		    case "4":
+		        // FTS4 shadow tables
+		        shadowTables = append(shadowTables, fmt.Sprintf("%s_content", tableName))
+		        shadowTables = append(shadowTables, fmt.Sprintf("%s_segdir", tableName))
+		        shadowTables = append(shadowTables, fmt.Sprintf("%s_segments", tableName))
+		        shadowTables = append(shadowTables, fmt.Sprintf("%s_stat", tableName))
+		        shadowTables = append(shadowTables, fmt.Sprintf("%s_docsize", tableName))
+		    case "5":
+		        // FTS5 shadow tables
+		        shadowTables = append(shadowTables, fmt.Sprintf("%s_data", tableName))
+		        shadowTables = append(shadowTables, fmt.Sprintf("%s_idx", tableName))
+		        shadowTables = append(shadowTables, fmt.Sprintf("%s_docsize", tableName))
+		        shadowTables = append(shadowTables, fmt.Sprintf("%s_config", tableName))
+		        shadowTables = append(shadowTables, fmt.Sprintf("%s_content", tableName))
+		    }
 		}
 
 		table := &schema.Table{
@@ -101,13 +116,15 @@ WHERE name != 'sqlite_sequence' AND (type = 'table' OR type = 'view');`)
 		constraints := []*schema.Constraint{}
 
 		// columns
-		columnRows, err := l.db.Query(fmt.Sprintf("PRAGMA table_info(`%s`)", tableName))
+		// table_xinfo also lists generated columns, which table_info leaves out.
+		columnRows, err := l.db.Query(fmt.Sprintf("PRAGMA table_xinfo(`%s`)", tableName))
 		if err != nil {
 			return errors.WithStack(err)
 		}
 		defer columnRows.Close()
 
 		columns := []*schema.Column{}
+		pkColumns := []string{}
 		for columnRows.Next() {
 			var (
 				columnID      string
@@ -116,10 +133,15 @@ WHERE name != 'sqlite_sequence' AND (type = 'table' OR type = 'view');`)
 				columnNotNull string
 				columnDefault sql.NullString
 				columnPk      string
+				columnHidden  int
 			)
-			err = columnRows.Scan(&columnID, &columnName, &dataType, &columnNotNull, &columnDefault, &columnPk)
+			err = columnRows.Scan(&columnID, &columnName, &dataType, &columnNotNull, &columnDefault, &columnPk, &columnHidden)
 			if err != nil {
 				return errors.WithStack(err)
+			}
+			// 1 is a hidden column of a virtual table; 2 and 3 are generated columns.
+			if columnHidden == 1 {
+				continue
 			}
 			column := &schema.Column{
 				Name:     columnName,
@@ -130,15 +152,7 @@ WHERE name != 'sqlite_sequence' AND (type = 'table' OR type = 'view');`)
 			columns = append(columns, column)
 
 			if columnPk != "0" {
-				constraintDef := fmt.Sprintf("PRIMARY KEY (%s)", columnName)
-				constraint := &schema.Constraint{
-					Name:    columnName,
-					Type:    "PRIMARY KEY",
-					Def:     constraintDef,
-					Table:   &table.Name,
-					Columns: []string{columnName},
-				}
-				constraints = append(constraints, constraint)
+				pkColumns = append(pkColumns, columnName)
 			}
 		}
 
@@ -157,7 +171,7 @@ WHERE name != 'sqlite_sequence' AND (type = 'table' OR type = 'view');`)
 				foreignKeySeq               string
 				foreignKeyForeignTableName  string
 				foreignKeyColumnName        string
-				foreignKeyForeignColumnName string
+				foreignKeyForeignColumnName sql.NullString
 				foreignKeyOnUpdate          string
 				foreignKeyOnDelete          string
 				foreignKeyMatch             string
@@ -176,20 +190,21 @@ WHERE name != 'sqlite_sequence' AND (type = 'table' OR type = 'view');`)
 				return errors.WithStack(err)
 			}
 
-			if f, ok := fkMap[foreignKeyID]; ok {
-				fkMap[foreignKeyID].ColumnNames = append(f.ColumnNames, foreignKeyColumnName)
-				fkMap[foreignKeyID].ForeignColumnNames = append(f.ForeignColumnNames, foreignKeyForeignColumnName)
-			} else {
-				f := &fk{
-					ID:                 foreignKeyID,
-					ForeignTableName:   foreignKeyForeignTableName,
-					ColumnNames:        []string{foreignKeyColumnName},
-					ForeignColumnNames: []string{foreignKeyForeignColumnName},
-					OnUpdate:           foreignKeyOnUpdate,
-					OnDelete:           foreignKeyOnDelete,
-					Match:              foreignKeyMatch,
+			f, ok := fkMap[foreignKeyID]
+			if !ok {
+				f = &fk{
+					ID:               foreignKeyID,
+					ForeignTableName: foreignKeyForeignTableName,
+					OnUpdate:         foreignKeyOnUpdate,
+					OnDelete:         foreignKeyOnDelete,
+					Match:            foreignKeyMatch,
 				}
 				fkMap[foreignKeyID] = f
+			}
+			f.ColumnNames = append(f.ColumnNames, foreignKeyColumnName)
+			// The parent column is NULL for `REFERENCES parent` without a column list.
+			if foreignKeyForeignColumnName.Valid {
+				f.ForeignColumnNames = append(f.ForeignColumnNames, foreignKeyForeignColumnName.String)
 			}
 		}
 		for _, f := range fkMap {
@@ -200,6 +215,17 @@ WHERE name != 'sqlite_sequence' AND (type = 'table' OR type = 'view');`)
 		})
 
 		for _, f := range fkSlice {
+			if len(f.ForeignColumnNames) == 0 {
+				// A foreign key without parent columns refers to the primary key of the parent table.
+				parentPKColumns, err := l.primaryKeyColumns(f.ForeignTableName)
+				if err != nil {
+					return errors.WithStack(err)
+				}
+				if len(parentPKColumns) != len(f.ColumnNames) {
+					return fmt.Errorf("can not resolve the parent key of foreign key (%s) on %s: the primary key of %s has %d columns", strings.Join(f.ColumnNames, ", "), tableName, f.ForeignTableName, len(parentPKColumns))
+				}
+				f.ForeignColumnNames = parentPKColumns
+			}
 			foreignKeyDef := fmt.Sprintf("FOREIGN KEY (%s) REFERENCES %s (%s) ON UPDATE %s ON DELETE %s MATCH %s",
 				strings.Join(f.ColumnNames, ", "), f.ForeignTableName, strings.Join(f.ForeignColumnNames, ", "), f.OnUpdate, f.OnDelete, f.Match) // #nosec
 			constraint := &schema.Constraint{
@@ -220,6 +246,7 @@ WHERE name != 'sqlite_sequence' AND (type = 'table' OR type = 'view');`)
 			constraints = append(constraints, constraint)
 		}
 
+		hasPkIndex := false
 		// indexes and constraints(UNIQUE, PRIMARY KEY)
 		indexRows, err := l.db.Query(fmt.Sprintf("PRAGMA index_list(`%s`)", tableName))
 		if err != nil {
@@ -298,6 +325,7 @@ WHERE name != 'sqlite_sequence' AND (type = 'table' OR type = 'view');`)
 				}
 				constraints = append(constraints, constraint)
 			case "pk":
+				hasPkIndex = true
 				indexDef = fmt.Sprintf("PRIMARY KEY (%s)", strings.Join(cols, ", "))
 				constraint := &schema.Constraint{
 					Name:    indexName,
@@ -318,9 +346,19 @@ WHERE name != 'sqlite_sequence' AND (type = 'table' OR type = 'view');`)
 			indexes = append(indexes, index)
 		}
 
+		if !hasPkIndex && len(pkColumns) > 0 {
+			constraints = append([]*schema.Constraint{{
+				Name:    strings.Join(pkColumns, ", "),
+				Type:    "PRIMARY KEY",
+				Def:     fmt.Sprintf("PRIMARY KEY (%s)", strings.Join(pkColumns, ", ")),
+				Table:   &table.Name,
+				Columns: pkColumns,
+			}}, constraints...)
+		}
+
 		// triggers
 		triggerRows, err := l.db.Query(`
-SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ?;
+SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ? ORDER BY rowid;
 `, tableName)
 		if err != nil {
 			return errors.WithStack(err)
@@ -431,6 +469,24 @@ func (l *Sqlite) Info() (*schema.Driver, error) {
 		DatabaseVersion: v,
 	}
 	return d, nil
+}
+
+// primaryKeyColumns returns the primary key columns of the table in key order.
+func (l *Sqlite) primaryKeyColumns(tableName string) ([]string, error) {
+	rows, err := l.db.Query(`SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk;`, tableName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	columns := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		columns = append(columns, name)
+	}
+	return columns, rows.Err()
 }
 
 func convertColumnNullable(str string) bool {

@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	wildcard "github.com/IGLOU-EU/go-wildcard/v2"
@@ -21,6 +22,8 @@ import (
 const DefaultDocPath = "dbdoc"
 
 var DefaultConfigFilePaths = []string{".tbls.yml", "tbls.yml", ".tbls.yaml", "tbls.yaml"}
+
+var matchFullTokens = regexp.MustCompile(`"(?:""|[^"])*"|(?i:\bMATCH\s+FULL\b)`)
 
 // DefaultERFormat is the default ER diagram format.
 const DefaultERFormat = "svg"
@@ -69,6 +72,15 @@ type Config struct {
 type DSN struct {
 	URL     string            `yaml:"url"`
 	Headers map[string]string `yaml:"headers,omitempty"`
+	TLS     *TLS              `yaml:"tls,omitempty"`
+}
+
+// TLS is the SSL/TLS configuration for the datasource connection.
+type TLS struct {
+	CA     string `yaml:"ca,omitempty"`
+	Cert   string `yaml:"cert,omitempty"`
+	Key    string `yaml:"key,omitempty"`
+	Verify string `yaml:"verify,omitempty"`
 }
 
 // Format is document format setting.
@@ -322,6 +334,8 @@ func (c *Config) validate() error {
 	if !lo.Contains(SupportERFormat, c.ER.Format) {
 		return fmt.Errorf("unsupported ER format: %s", c.ER.Format)
 	}
+	seenViewpointIDs := map[string]int{}
+	seenViewpointNames := map[string]int{}
 	for i, v := range c.Viewpoints {
 		if v.Name == "" {
 			return fmt.Errorf("viewpoints[%d] name is required", i)
@@ -329,6 +343,25 @@ func (c *Config) validate() error {
 		if v.Desc == "" {
 			return fmt.Errorf("viewpoints[%d] description is required", i)
 		}
+		if v.ID != "" {
+			// id is embedded into output file paths (e.g. viewpoint-<id>.md), so path
+			// separators would allow writing outside the intended output directory.
+			if strings.ContainsAny(v.ID, `/\`) {
+				return fmt.Errorf("viewpoints[%d] id '%s' must not contain path separators ('/' or '\\')", i, v.ID)
+			}
+			if j, ok := seenViewpointIDs[v.ID]; ok {
+				return fmt.Errorf("viewpoints[%d] id '%s' is duplicated with viewpoints[%d]", i, v.ID, j)
+			}
+			seenViewpointIDs[v.ID] = i
+		}
+		// An id-based name and an index-based name can collide (e.g. viewpoints[0] without id
+		// produces viewpoint-0, and viewpoints[1] with id "0" produces viewpoint-0 too), which
+		// would silently overwrite output files. Reject such conflicts on the derived name.
+		name := schema.ViewpointName(v.ID, i)
+		if j, ok := seenViewpointNames[name]; ok {
+			return fmt.Errorf("viewpoints[%d] output name '%s' conflicts with viewpoints[%d]", i, name, j)
+		}
+		seenViewpointNames[name] = i
 		for j, g := range v.Groups {
 			if g.Name == "" {
 				return fmt.Errorf("viewpoints[%d].groups[%d] name is required", i, j)
@@ -492,6 +525,7 @@ func (c *Config) ModifySchema(s *schema.Schema) error {
 			tables = left
 		}
 		s.Viewpoints = s.Viewpoints.Merge(&schema.Viewpoint{
+			ID:       v.ID,
 			Name:     v.Name,
 			Desc:     v.Desc,
 			Labels:   v.Labels,
@@ -528,6 +562,7 @@ func (c *Config) ModifySchema(s *schema.Schema) error {
 			for _, tt := range ts {
 				tt.Viewpoints = append(tt.Viewpoints, &schema.TableViewpoint{
 					Index: vi,
+					ID:    v.ID,
 					Name:  v.Name,
 					Desc:  v.Desc,
 				})
@@ -631,6 +666,9 @@ func mergeAdditionalRelations(s *schema.Schema, relations []AdditionalRelation) 
 		err = errors.WithStack(err)
 	}()
 	for _, r := range relations {
+		if len(r.Columns) == 0 || len(r.ParentColumns) == 0 {
+			return fmt.Errorf("failed to add relation: columns and parentColumns are required (table: %q, parentTable: %q)", r.Table, r.ParentTable)
+		}
 		c, err := schema.ToCardinality(r.Cardinality)
 		if err != nil {
 			return fmt.Errorf("failed to add relation: %w", err)
@@ -808,6 +846,32 @@ func matchLength(s []string, e string) (int, bool) {
 	return 0, false
 }
 
+// isUniqueConstraint reports whether the constraint enforces uniqueness of its columns.
+// The type is preferred over the definition because a definition such as a CHECK expression,
+// a foreign key or a ClickHouse sorting key may contain UNIQUE as part of a column name or literal.
+func isUniqueConstraint(s *schema.Schema, c *schema.Constraint) bool {
+	kind := strings.ToUpper(strings.TrimSpace(strings.ReplaceAll(c.Type, "_", " ")))
+	if kind == "" {
+		// Hand-written schemas may omit the type, so fall back to the leading keyword of the definition.
+		def := strings.ToUpper(strings.TrimSpace(c.Def))
+		switch {
+		case strings.HasPrefix(def, "PRIMARY KEY"):
+			kind = "PRIMARY KEY"
+		case strings.HasPrefix(def, "UNIQUE"):
+			kind = "UNIQUE"
+		}
+	}
+	switch kind {
+	case "UNIQUE", "UNIQUE KEY":
+		return true
+	case "PRIMARY KEY":
+		// ClickHouse reports its sorting-based primary key as PRIMARY KEY, but it does not enforce uniqueness.
+		return s.Driver == nil || s.Driver.Name != "clickhouse"
+	default:
+		return false
+	}
+}
+
 // This function should be applied to the completed schema.
 func detectCardinality(s *schema.Schema) error {
 	for _, r := range s.Relations {
@@ -818,18 +882,14 @@ func detectCardinality(s *schema.Schema) error {
 			for _, c := range r.Columns {
 				columns = append(columns, c.Name)
 			}
-		LL:
 			for _, c := range r.Table.Constraints {
-				if len(columns) != len(c.Columns) {
+				if len(c.Columns) == 0 || len(c.Columns) > len(columns) || !lo.Every(columns, c.Columns) {
 					continue
 				}
-				for _, cc := range c.Columns {
-					if !lo.Contains(columns, cc) {
-						continue LL
-					}
-				}
-				if strings.Contains(strings.ToUpper(c.Def), "UNIQUE") || strings.Contains(strings.ToUpper(c.Def), "PRIMARY KEY") {
+				// A unique key on a subset of the foreign key columns also bounds the number of children.
+				if isUniqueConstraint(s, c) {
 					unique = true
+					break
 				}
 			}
 			if unique {
@@ -841,14 +901,16 @@ func detectCardinality(s *schema.Schema) error {
 
 		// parent
 		if r.ParentCardinality == schema.UnknownCardinality {
-			// whether the child columns are nullable or not.
-			nullable := true
+			anyNullable, allNullable := false, true
 			for _, c := range r.Columns {
-				if !c.Nullable {
-					nullable = false
-				}
+				anyNullable = anyNullable || c.Nullable
+				allNullable = allNullable && c.Nullable
 			}
 
+			nullable := anyNullable
+			if usesMatchFull(r.Def) {
+				nullable = allNullable
+			}
 			if nullable {
 				r.ParentCardinality = schema.ZeroOrOne
 			} else {
@@ -857,6 +919,15 @@ func detectCardinality(s *schema.Schema) error {
 		}
 	}
 	return nil
+}
+
+func usesMatchFull(def string) bool {
+	for _, token := range matchFullTokens.FindAllString(def, -1) {
+		if token[0] != '"' {
+			return true
+		}
+	}
+	return false
 }
 
 func detectPKFK(s *schema.Schema) error {

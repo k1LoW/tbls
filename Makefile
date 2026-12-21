@@ -23,6 +23,7 @@ ci_windows: depsdev build db_sqlite testdoc_sqlite
 db: db_sqlite # MySQL8 use ./testdata/ddl/mysql:/docker-entrypoint-initdb.d
 	usql pg://postgres:pgpass@localhost:55432/testdb?sslmode=disable -f testdata/ddl/postgres95.sql
 	usql pg://postgres:pgpass@localhost:55413/testdb?sslmode=disable -f testdata/ddl/postgres.sql
+	usql pg://postgres:pgpass@localhost:55418/testdb?sslmode=disable -f testdata/ddl/postgres18.sql
 	usql my://root:mypass@localhost:33306/testdb -f testdata/ddl/mysql56.sql
 	usql my://root:mypass@localhost:33308/testdb -c "CREATE DATABASE IF NOT EXISTS relations;"
 	usql my://root:mypass@localhost:33308/relations -f testdata/ddl/detect_relations.sql
@@ -31,16 +32,20 @@ db: db_sqlite # MySQL8 use ./testdata/ddl/mysql:/docker-entrypoint-initdb.d
 	usql maria://root:mypass@localhost:33309/testdb -f testdata/ddl/maria.sql
 	usql ms://SA:MSSQLServer-Passw0rd@localhost:11433/master -c "IF NOT EXISTS (SELECT * FROM sys.databases WHERE NAME = 'testdb') CREATE DATABASE testdb;"
 	usql ms://SA:MSSQLServer-Passw0rd@localhost:11433/testdb -f testdata/ddl/mssql.sql || true
+	usql ms://SA:MSSQLServer-Passw0rd@localhost:11433/master -c "IF NOT EXISTS (SELECT * FROM sys.databases WHERE NAME = 'mssqltestdb') CREATE DATABASE mssqltestdb;"
+	usql ms://SA:MSSQLServer-Passw0rd@localhost:11433/mssqltestdb -f testdata/ddl/mssql.sql || true
+	usql ms://SA:MSSQLServer-Passw0rd@localhost:11433/master -c "IF NOT EXISTS (SELECT * FROM sys.databases WHERE NAME = 'azuresqldb') CREATE DATABASE azuresqldb;"
+	usql ms://SA:MSSQLServer-Passw0rd@localhost:11433/azuresqldb -f testdata/ddl/azuresql.sql || true
 	./testdata/ddl/dynamodb.sh > /dev/null 2>&1
 
 db_sqlite:
 	sqlite3 $(PWD)/testdata/testdb.sqlite3 < testdata/ddl/sqlite.sql
 
 test:
-	go test ./... -tags 'bq clickhouse databricks dynamo mariadb mongodb mssql mysql postgres redshift snowflake spanner sqlite' -coverprofile=coverage.out -covermode=count
+	go test ./... -tags 'bq clickhouse databricks dynamo mariadb mongodb mssql mysql postgres redshift snowflake spanner sqlite sqlite_fts5' -coverprofile=coverage.out -covermode=count
 
 test-no-db:
-	go test ./... -coverprofile=coverage.out -covermode=count
+	go test ./... -tags 'sqlite_fts5' -coverprofile=coverage.out -covermode=count
 
 doc: build doc_sqlite
 	$(TBLS) doc pg://postgres:pgpass@localhost:55432/testdb?sslmode=disable -c testdata/test_tbls_postgres.yml -f sample/postgres95
@@ -51,6 +56,7 @@ doc: build doc_sqlite
 	$(TBLS) doc my://root:mypass@localhost:33308/relations_singular -c testdata/test_tbls_detect_relations_singular.yml -f sample/detect_relations_singular
 	$(TBLS) doc maria://root:mypass@localhost:33309/testdb -c testdata/test_tbls.yml -f sample/mariadb
 	$(TBLS) doc ms://SA:MSSQLServer-Passw0rd@localhost:11433/testdb -c testdata/test_tbls_mssql.yml -f sample/mssql
+	$(TBLS) doc ms://SA:MSSQLServer-Passw0rd@localhost:11433/azuresqldb?TrustServerCertificate=true -c testdata/test_tbls_azuresql.yml -f sample/azuresql
 	$(TBLS) doc mongodb://mongoadmin:secret@localhost:27017/test?authSource=admin -f sample/mongo
 	env AWS_ENDPOINT_URL=http://localhost:18000 $(TBLS) doc dynamodb://ap-northeast-1 -c testdata/test_tbls_dynamodb.yml -f sample/dynamodb
 	$(TBLS) doc clickhouse://default@localhost:9000/testdb -f sample/clickhouse
@@ -77,6 +83,7 @@ testdoc: build testdoc_sqlite
 	$(TBLS) diff my://root:mypass@localhost:33308/relations_singular -c testdata/test_tbls_detect_relations_singular.yml sample/detect_relations_singular
 	$(TBLS) diff maria://root:mypass@localhost:33309/testdb -c testdata/test_tbls.yml sample/mariadb
 	$(TBLS) diff ms://SA:MSSQLServer-Passw0rd@localhost:11433/testdb -c testdata/test_tbls_mssql.yml sample/mssql
+	$(TBLS) diff ms://SA:MSSQLServer-Passw0rd@localhost:11433/azuresqldb?TrustServerCertificate=true -c testdata/test_tbls_azuresql.yml sample/azuresql
 	$(TBLS) diff mongodb://mongoadmin:secret@localhost:27017/test?authSource=admin sample/mongo
 	env AWS_ENDPOINT_URL=http://localhost:18000 $(TBLS) diff dynamodb://ap-northeast-1 -c testdata/test_tbls_dynamodb.yml sample/dynamodb
 	$(TBLS) diff clickhouse://default@localhost:9000/testdb sample/clickhouse
@@ -133,12 +140,27 @@ check_license:
 	--disallowed_types=permissive,forbidden,restricted \
 	--include_tests
 
+# Manual smoke test against a real Azure SQL / Fabric Warehouse endpoint.
+# Output goes to dbdoc/ (gitignored), not sample/azuresql: that directory is
+# generated from the local SQL Server container by `doc` and verified by `test`.
+# $${VAR} defers expansion to the shell, so the secret never enters the recipe
+# text and is never re-scanned for expansion or command substitution.
+doc_azuresql: build
+	@TBLS_DSN="azuresql://$${AZURESQL_CLIENT_ID}@$${AZURESQL_TENANT_ID}:$${AZURESQL_CLIENT_SECRET}@$${AZURESQL_HOST}/$${AZURESQL_DB}" TBLS_DOC_PATH=dbdoc/azuresql \
+		$(TBLS) doc -c testdata/test_tbls_azuresql.yml -f
+
+# Regenerates and diffs, so a second read of the same warehouse must match the
+# first. Catches introspection order that is not pinned down, as in #830/#851.
+test_azuresql: doc_azuresql
+	@TBLS_DSN="azuresql://$${AZURESQL_CLIENT_ID}@$${AZURESQL_TENANT_ID}:$${AZURESQL_CLIENT_SECRET}@$${AZURESQL_HOST}/$${AZURESQL_DB}" TBLS_DOC_PATH=dbdoc/azuresql \
+		$(TBLS) diff -c testdata/test_tbls_azuresql.yml
+
 doc_bigquery: build
-	$(TBLS) doc bq://bigquery-public-data/crypto_bitcoin?creds=client_secrets.json -c testdata/crypto_bitcoin_tbls.yml -f sample/bigquery_crypto_bitcoin
+	$(TBLS) doc bq://bigquery-public-data/crypto_zcash?creds=client_secrets.json -c testdata/crypto_zcash_tbls.yml -f sample/bigquery_crypto_zcash
 	$(TBLS) doc bq://bigquery-public-data/census_bureau_international?creds=client_secrets.json -f sample/bigquery_census_bureau_international
 
 test_bigquery: build
-	$(TBLS) diff bq://bigquery-public-data/crypto_bitcoin?creds=client_secrets.json -c testdata/crypto_bitcoin_tbls.yml sample/bigquery_crypto_bitcoin
+	$(TBLS) diff bq://bigquery-public-data/crypto_zcash?creds=client_secrets.json -c testdata/crypto_zcash_tbls.yml sample/bigquery_crypto_zcash
 	$(TBLS) diff bq://bigquery-public-data/census_bureau_international?creds=client_secrets.json sample/bigquery_census_bureau_international
 
 doc_spanner: build
@@ -175,28 +197,31 @@ lint:
 	golangci-lint run ./...
 
 build:
-	go build -tags timetzdata -ldflags="$(BUILD_LDFLAGS)"
+	go build -tags "timetzdata sqlite_fts5 sqlite_json1 minicore_disabled" -ldflags="$(BUILD_LDFLAGS)"
 
 depsdev:
 	go install github.com/linyows/git-semv/cmd/git-semv@latest
 	go install github.com/Songmu/ghch/cmd/ghch@latest
 	go install github.com/xo/usql@v0.19.24
-	go install github.com/Songmu/gocredits/cmd/gocredits@latest
 	go install github.com/securego/gosec/v2/cmd/gosec@latest
 	go install github.com/santhosh-tekuri/jsonschema/cmd/jv@latest
 	go install github.com/google/go-licenses/v2@latest
 
+credits:
+	go install github.com/Songmu/gocredits/cmd/gocredits@v1.0.0
+	gocredits -skip-missing . > CREDITS
+	cat _EXTRA_CREDITS >> CREDITS
+
 prerelease:
 	git pull origin --tag
 	ghch -w -N ${VER}
-	gocredits -w -skip-missing .
-	cat _EXTRA_CREDITS >> CREDITS
+	$(MAKE) credits
 	git add CHANGELOG.md CREDITS
 	git commit -m'Bump up version number'
 	git tag ${VER}
 
-prerelease_for_tagpr: depsdev
-	gocredits -w .
+prerelease_for_tagpr:
+	$(MAKE) credits
 	git add CHANGELOG.md CREDITS go.mod go.sum
 
-.PHONY: default test
+.PHONY: default test credits

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/k1LoW/tbls/schema"
@@ -392,6 +393,13 @@ func TestMaskedDSN(t *testing.T) {
 			"bq://project-id/dataset-id?creds=/path/to/google_application_credentials.json",
 			"bq://project-id/dataset-id?creds=/path/to/google_application_credentials.json",
 		},
+		{
+			// The azuresql client secret sits in the userinfo password, so it is
+			// masked. The '@' separating client id from tenant id is normalized
+			// to %40 by url.String() and must survive.
+			"azuresql://client-id@tenant-id:client-secret@myworkspace.datawarehouse.fabric.microsoft.com/mydb",
+			"azuresql://client-id%40tenant-id:*****@myworkspace.datawarehouse.fabric.microsoft.com/mydb",
+		},
 	}
 
 	for _, tt := range tests {
@@ -414,6 +422,38 @@ func testdataDir() string {
 	wd, _ := os.Getwd()
 	dir, _ := filepath.Abs(filepath.Join(filepath.Dir(wd), "testdata"))
 	return dir
+}
+
+func TestModifySchemaRejectsRelationWithoutColumns(t *testing.T) {
+	tests := []struct {
+		name     string
+		relation AdditionalRelation
+	}{
+		{"no columns", AdditionalRelation{Table: "users", ParentTable: "categories", ParentColumns: []string{"id"}}},
+		{"no parentColumns", AdditionalRelation{Table: "users", ParentTable: "categories", Columns: []string{"id"}}},
+		{"neither", AdditionalRelation{Table: "users", ParentTable: "categories"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.Relations = []AdditionalRelation{tt.relation}
+			s := newTestSchemaViaJSON(t)
+			want := len(s.Relations)
+			err = c.ModifySchema(s)
+			if err == nil {
+				t.Fatal("got nil, want an error")
+			}
+			if !strings.Contains(err.Error(), "columns and parentColumns are required") {
+				t.Errorf("got %q", err)
+			}
+			if got := len(s.Relations); got != want {
+				t.Errorf("got %d relations, want %d", got, want)
+			}
+		})
+	}
 }
 
 func Test_mergeDetectedRelations(t *testing.T) {
@@ -596,6 +636,84 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+func TestValidateViewpointID(t *testing.T) {
+	tests := []struct {
+		name       string
+		viewpoints []Viewpoint
+		wantErr    bool
+	}{
+		{"no id", []Viewpoint{{Name: "A", Desc: "a"}, {Name: "B", Desc: "b"}}, false},
+		{"unique ids", []Viewpoint{{ID: "a", Name: "A", Desc: "a"}, {ID: "b", Name: "B", Desc: "b"}}, false},
+		{"empty ids are not duplicated", []Viewpoint{{Name: "A", Desc: "a"}, {Name: "B", Desc: "b"}, {Name: "C", Desc: "c"}}, false},
+		{"duplicated ids", []Viewpoint{{ID: "a", Name: "A", Desc: "a"}, {ID: "a", Name: "B", Desc: "b"}}, true},
+		{"id with slash", []Viewpoint{{ID: "../../pwned", Name: "A", Desc: "a"}}, true},
+		{"id with backslash", []Viewpoint{{ID: `a\b`, Name: "A", Desc: "a"}}, true},
+		{"id with nested slash", []Viewpoint{{ID: "a/b", Name: "A", Desc: "a"}}, true},
+		{"id collides with index-based name", []Viewpoint{{Name: "A", Desc: "a"}, {ID: "0", Name: "B", Desc: "b"}}, true},
+		{"id matching own index is fine", []Viewpoint{{ID: "0", Name: "A", Desc: "a"}, {Name: "B", Desc: "b"}}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.Viewpoints = tt.viewpoints
+			if err := c.validate(); err != nil {
+				if !tt.wantErr {
+					t.Errorf("got error: %s", err)
+				}
+				return
+			}
+			if tt.wantErr {
+				t.Error("want error")
+			}
+		})
+	}
+}
+
+func TestModifySchemaViewpointID(t *testing.T) {
+	c, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Viewpoints = []Viewpoint{
+		{ID: "users-overview", Name: "Users", Desc: "users overview", Tables: []string{"users"}},
+		{Name: "Posts", Desc: "posts", Tables: []string{"posts"}},
+	}
+	s := newTestSchemaViaJSON(t)
+	if err := c.ModifySchema(s); err != nil {
+		t.Fatal(err)
+	}
+
+	// ID is propagated to schema viewpoint.
+	if got := s.Viewpoints[0].ID; got != "users-overview" {
+		t.Errorf("viewpoint[0].ID = %q, want %q", got, "users-overview")
+	}
+	if got := s.Viewpoints[1].ID; got != "" {
+		t.Errorf("viewpoint[1].ID = %q, want empty", got)
+	}
+
+	// ID is propagated to table viewpoint.
+	tb, err := s.FindTableByName("users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, tv := range tb.Viewpoints {
+		if tv.Name != "Users" {
+			continue
+		}
+		found = true
+		if tv.ID != "users-overview" {
+			t.Errorf("table viewpoint ID = %q, want %q", tv.ID, "users-overview")
+		}
+	}
+	if !found {
+		t.Error("users table viewpoint 'Users' not found")
+	}
+}
+
 func TestCheckVersion(t *testing.T) {
 	tests := []struct {
 		v    string
@@ -637,6 +755,55 @@ func TestNeedToGenerateERImages(t *testing.T) {
 				t.Errorf("got %v\nwant %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestDSNTLSConfig(t *testing.T) {
+	c, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := []byte(`
+dsn:
+  url: my://dbuser:dbpass@hostname:3306/dbname
+  tls:
+    ca: /path/to/ca.pem
+    cert: /path/to/client-cert.pem
+    key: /path/to/client-key.pem
+    verify: identity
+`)
+	if err := c.LoadConfig(in); err != nil {
+		t.Fatal(err)
+	}
+	if want := "my://dbuser:dbpass@hostname:3306/dbname"; c.DSN.URL != want {
+		t.Errorf("got %v\nwant %v", c.DSN.URL, want)
+	}
+	want := TLS{CA: "/path/to/ca.pem", Cert: "/path/to/client-cert.pem", Key: "/path/to/client-key.pem", Verify: "identity"}
+	if c.DSN.TLS == nil || *c.DSN.TLS != want {
+		t.Errorf("got %#v\nwant %#v", c.DSN.TLS, want)
+	}
+}
+
+func TestDSNTLSConfigEmptyValues(t *testing.T) {
+	c, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TBLS_TEST_TLS_CA", "")
+	in := []byte(`
+dsn:
+  url: my://dbuser:dbpass@hostname:3306/dbname
+  tls:
+    ca: ${TBLS_TEST_TLS_CA}
+`)
+	if err := c.LoadConfig(in); err != nil {
+		t.Fatal(err)
+	}
+	if c.DSN.TLS == nil {
+		t.Fatal("DSN.TLS should not be nil when the tls block is present")
+	}
+	if *c.DSN.TLS != (TLS{}) {
+		t.Errorf("got %#v\nwant %#v", *c.DSN.TLS, TLS{})
 	}
 }
 

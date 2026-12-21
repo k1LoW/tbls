@@ -4,7 +4,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	wildcard "github.com/IGLOU-EU/go-wildcard/v2"
@@ -52,6 +54,7 @@ func (labels Labels) Contains(name string) bool {
 
 // Viewpoint is the struct for viewpoint information.
 type Viewpoint struct {
+	ID       string            `json:"id,omitempty"`
 	Name     string            `json:"name"`
 	Desc     string            `json:"desc"`
 	Labels   []string          `json:"labels,omitempty"`
@@ -80,6 +83,31 @@ func (vs Viewpoints) Merge(in *Viewpoint) Viewpoints {
 		}
 	}
 	return append(vs, in)
+}
+
+// ViewpointName returns the basename (without extension) used for the viewpoint output file.
+// When id is set it is used to keep the name stable regardless of viewpoint order, otherwise the index is used.
+// Config validation rejects ids with path separators, but schemas loaded directly (e.g. json://) bypass it,
+// so fall back to the index-based name to keep the result safe to embed in file paths.
+func ViewpointName(id string, index int) string {
+	if id != "" && !strings.ContainsAny(id, `/\`) {
+		return fmt.Sprintf("viewpoint-%s", id)
+	}
+	return fmt.Sprintf("viewpoint-%d", index)
+}
+
+// FindViewpoint finds a viewpoint by id, falling back to index when locator is a number.
+// It also returns the index of the viewpoint.
+func (s *Schema) FindViewpoint(locator string) (*Viewpoint, int, error) {
+	for i, v := range s.Viewpoints {
+		if v.ID != "" && v.ID == locator {
+			return v, i, nil
+		}
+	}
+	if index, err := strconv.Atoi(locator); err == nil && index >= 0 && index < len(s.Viewpoints) {
+		return s.Viewpoints[index], index, nil
+	}
+	return nil, 0, fmt.Errorf("viewpoint not found: %s", locator)
 }
 
 // Index is the struct for database index.
@@ -130,6 +158,7 @@ type Column struct {
 
 type TableViewpoint struct {
 	Index int    `json:"index"`
+	ID    string `json:"id,omitempty"`
 	Name  string `json:"name"`
 	Desc  string `json:"desc"`
 }
@@ -298,7 +327,10 @@ func (s *Schema) Sort() error {
 	for _, t := range s.Tables {
 		for _, c := range t.Columns {
 			sort.SliceStable(c.ParentRelations, func(i, j int) bool {
-				return c.ParentRelations[i].Table.Name < c.ParentRelations[j].Table.Name
+				// Sort by the referenced parent table. Relation.Table is the
+				// child (this column's table), so sorting on it is a no-op and
+				// leaves Parents column order non-deterministic across DBs.
+				return c.ParentRelations[i].ParentTable.Name < c.ParentRelations[j].ParentTable.Name
 			})
 			sort.SliceStable(c.ChildRelations, func(i, j int) bool {
 				return c.ChildRelations[i].Table.Name < c.ChildRelations[j].Table.Name
@@ -321,7 +353,7 @@ func (s *Schema) Sort() error {
 		return s.Tables[i].Name < s.Tables[j].Name
 	})
 	sort.SliceStable(s.Relations, func(i, j int) bool {
-		return s.Relations[i].Table.Name < s.Relations[j].Table.Name
+		return compareRelations(s.Relations[i], s.Relations[j]) < 0
 	})
 	sort.SliceStable(s.Functions, func(i, j int) bool {
 		if s.Functions[i].Name != s.Functions[j].Name {
@@ -332,7 +364,34 @@ func (s *Schema) Sort() error {
 	sort.SliceStable(s.Viewpoints, func(i, j int) bool {
 		return s.Viewpoints[i].Name < s.Viewpoints[j].Name
 	})
+	// Enum.Values is left as is because the order of the values is part of an enum's definition.
+	sort.SliceStable(s.Enums, func(i, j int) bool {
+		return s.Enums[i].Name < s.Enums[j].Name
+	})
 	return nil
+}
+
+// compareRelations orders relations by child table, parent table, child columns, then parent columns.
+// Def is not used as a key because its text depends on the driver, so the same schema would sort differently across databases.
+func compareRelations(a, b *Relation) int {
+	if c := strings.Compare(a.Table.Name, b.Table.Name); c != 0 {
+		return c
+	}
+	if c := strings.Compare(a.ParentTable.Name, b.ParentTable.Name); c != 0 {
+		return c
+	}
+	if c := slices.Compare(columnNames(a.Columns), columnNames(b.Columns)); c != 0 {
+		return c
+	}
+	return slices.Compare(columnNames(a.ParentColumns), columnNames(b.ParentColumns))
+}
+
+func columnNames(columns []*Column) []string {
+	names := make([]string, len(columns))
+	for i, c := range columns {
+		names[i] = c.Name
+	}
+	return names
 }
 
 // Repair column relations.

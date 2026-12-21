@@ -1,5 +1,141 @@
 # Changelog
 
+## [v1.97.1](https://github.com/k1LoW/tbls/compare/v1.97.0...v1.97.1) - 2026-11-27
+
+### New Features 🎉
+- feat: pass TBLS_DSN and TBLS_CONFIG_PATH to subcommands when the schema cannot be loaded by @k1LoW in https://github.com/k1LoW/tbls/pull/913
+### Other Changes
+- fix: use crypto_zcash for the BigQuery test and sample by @k1LoW in https://github.com/k1LoW/tbls/pull/903
+- chore: mark the JSON file path in AnalyzeJSONStringOrFile as a gosec false positive by @k1LoW in https://github.com/k1LoW/tbls/pull/909
+
+## [v1.97.0](https://github.com/k1LoW/tbls/compare/v1.96.1...v1.97.0) - 2026-11-19
+
+### Breaking Changes 🛠
+- fix: output PostgreSQL enum values in their definition order by @onozaty in https://github.com/k1LoW/tbls/pull/881
+- fix: output PostgreSQL enum types in a deterministic order by @k1LoW in https://github.com/k1LoW/tbls/pull/897
+- fix(mssql): follow-ups from #883 (fractional seconds scale, tests) by @k1LoW in https://github.com/k1LoW/tbls/pull/898
+- fix(mssql): document a column once when its type shares a system type by @k1LoW in https://github.com/k1LoW/tbls/pull/899
+- fix: infer optional parents for nullable composite foreign keys by @christopherhwood in https://github.com/k1LoW/tbls/pull/887
+### New Features 🎉
+- feat(xlsx): link table names in the index sheet to their sheets by @ChrisJr404 in https://github.com/k1LoW/tbls/pull/857
+- feat(mssql): show precision/scale for decimal/numeric and length for char/nchar/binary by @Tokyohenjin in https://github.com/k1LoW/tbls/pull/883
+### Fix bug 🐛
+- fix(schema): sort ParentRelations by parent table name by @TastyHeadphones in https://github.com/k1LoW/tbls/pull/880
+- fix: reject a relation in the config that lists no columns by @k1LoW in https://github.com/k1LoW/tbls/pull/900
+- fix(sqlite): list a composite primary key once by @jayhemnani9910 in https://github.com/k1LoW/tbls/pull/888
+- fix(mysql): include referential actions in foreign key definitions by @clddup in https://github.com/k1LoW/tbls/pull/895
+### Other Changes
+- fix(mssql): skip tables dropped while the schema is being read by @TastyHeadphones in https://github.com/k1LoW/tbls/pull/875
+- chore(deps): bump github.com/snowflakedb/gosnowflake/v2 from 2.1.0 to 2.2.0 by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/873
+- fix(mssql): follow-ups from #875 (rows.Err, tests) by @k1LoW in https://github.com/k1LoW/tbls/pull/877
+- chore(deps): bump the dependencies group across 1 directory with 21 updates by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/878
+- chore(deps): update github.com/xo/dburl to v0.53.0 by @k1LoW in https://github.com/k1LoW/tbls/pull/879
+- chore(deps): bump go.opentelemetry.io/otel/sdk from 1.45.0 to 1.47.0 by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/889
+- chore(deps): bump github.com/go-jose/go-jose/v4 from 4.1.4 to 4.1.6 by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/886
+- fix(schema): order relations of the same child table deterministically by @k1LoW in https://github.com/k1LoW/tbls/pull/896
+- chore(deps): bump the dependencies group across 1 directory with 13 updates by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/893
+- fix(snowflake): quote table names passed to GET_DDL by @ikoma-cci in https://github.com/k1LoW/tbls/pull/884
+- test(mysql): let TestForeignKeyActions run after an interrupted run by @k1LoW in https://github.com/k1LoW/tbls/pull/901
+
+## [v1.96.1](https://github.com/k1LoW/tbls/compare/v1.96.0...v1.96.1) - 2026-09-28
+
+### Other Changes
+- ci: report the coverage of a pull request as well by @k1LoW in https://github.com/k1LoW/tbls/pull/867
+- chore(deps): bump go.opentelemetry.io/otel/sdk from 1.44.0 to 1.45.0 by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/869
+- ci: regenerate CREDITS on every release pull request by @k1LoW in https://github.com/k1LoW/tbls/pull/870
+
+## [v1.96.0](https://github.com/k1LoW/tbls/compare/v1.95.0...v1.96.0) - 2026-09-03
+
+### Breaking Changes 🛠
+- fix: stabilize trigger introspection order in postgres/mysql/mssql/sqlite by @178inaba in https://github.com/k1LoW/tbls/pull/851
+- feat: add Microsoft Fabric Warehouse / Azure SQL support via Service Principal by @Germain-D in https://github.com/k1LoW/tbls/pull/838
+### New Features 🎉
+- feat: support ssl-ca, ssl-cert and ssl-key DSN parameters by @mtawil in https://github.com/k1LoW/tbls/pull/847
+- fix(mysql): handle foreign keys referencing tables from another database by @k1LoW in https://github.com/k1LoW/tbls/pull/705
+### Fix bug 🐛
+- fix: azuresql follow-ups from #838 (dsn.tls, tests) by @k1LoW in https://github.com/k1LoW/tbls/pull/860
+- fix: panic on a trailing --config, and value truncation at the first = by @VXNCXNX in https://github.com/k1LoW/tbls/pull/854
+- fix: exit non-zero when the root command rejects a flag or command by @k1LoW in https://github.com/k1LoW/tbls/pull/864
+- fix: --adjust-table and --number skip the Enums table by @VXNCXNX in https://github.com/k1LoW/tbls/pull/855
+- fix: --adjust-table misaligns columns containing East Asian characters by @VXNCXNX in https://github.com/k1LoW/tbls/pull/856
+- fix: tbls coverage misaligns table names containing East Asian characters by @k1LoW in https://github.com/k1LoW/tbls/pull/866
+### Other Changes
+- chore(deps): bump google.golang.org/grpc from 1.82.0 to 1.82.1 by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/848
+- fix: repair the azuresql Makefile targets from #838 by @k1LoW in https://github.com/k1LoW/tbls/pull/858
+- fix(mssql): close out the STRING_AGG migration from #838 by @k1LoW in https://github.com/k1LoW/tbls/pull/859
+- chore(deps): bump the dependencies group across 1 directory with 14 updates by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/862
+- chore(deps): bump actions/setup-go from 6 to 7 in the dependencies group across 1 directory by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/861
+- fix: stop the mssql driver tests from racing the datasource counts by @k1LoW in https://github.com/k1LoW/tbls/pull/863
+- chore(deps): bump github.com/apache/thrift from 0.23.0 to 0.24.0 by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/865
+
+## [v1.95.0](https://github.com/k1LoW/tbls/compare/v1.94.5...v1.95.0) - 2026-07-11
+
+### New Features 🎉
+- feat: add viewpoint id and tbls out --viewpoint by @k1LoW in https://github.com/k1LoW/tbls/pull/839
+- perf(spanner): fetch schema in bulk to avoid N+1 queries by @YuheiTakagawa in https://github.com/k1LoW/tbls/pull/844
+### Fix bug 🐛
+- fix: escape pipe characters in column cells of Markdown table output by @greymoth-jp in https://github.com/k1LoW/tbls/pull/841
+### Other Changes
+- chore(deps): bump github.com/apache/thrift from 0.22.0 to 0.23.0 by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/834
+- Ensure consistent column ordering for ClickHouse by @Leward in https://github.com/k1LoW/tbls/pull/833
+- chore(deps): bump the dependencies group across 1 directory with 17 updates by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/832
+- chore(deps): bump the dependencies group with 9 updates by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/837
+- fix: bump gosnowflake to v2.1.0 and disable minicore at build time by @k1LoW in https://github.com/k1LoW/tbls/pull/840
+- chore(deps): bump golang.org/x/crypto from 0.51.0 to 0.52.0 by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/845
+- chore(deps): bump actions/checkout from 6 to 7 in the dependencies group by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/842
+- chore(deps): bump the dependencies group across 1 directory with 11 updates by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/846
+
+## [v1.94.5](https://github.com/k1LoW/tbls/compare/v1.94.4...v1.94.5) - 2026-04-27
+### Fix bug 🐛
+- fix(mysql): stabilize constraint introspection order by @upamune in https://github.com/k1LoW/tbls/pull/830
+
+## [v1.94.4](https://github.com/k1LoW/tbls/compare/v1.94.3...v1.94.4) - 2026-04-08
+### Other Changes
+- chore(deps): bump go.opentelemetry.io/otel/sdk from 1.42.0 to 1.43.0 by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/825
+
+## [v1.94.3](https://github.com/k1LoW/tbls/compare/v1.94.2...v1.94.3) - 2026-04-08
+### Fix bug 🐛
+- fix(postgres): add missing table schema name to referenced_table in schema.json by @KaoruMuta in https://github.com/k1LoW/tbls/pull/821
+### Other Changes
+- chore(deps): bump github.com/aws/aws-sdk-go-v2/service/s3 from 1.71.1 to 1.97.3 by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/822
+
+## [v1.94.2](https://github.com/k1LoW/tbls/compare/v1.94.1...v1.94.2) - 2026-04-03
+### Other Changes
+- chore(deps): bump github.com/go-jose/go-jose/v4 from 4.1.3 to 4.1.4 by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/818
+- chore(deps): bump github.com/go-jose/go-jose/v3 from 3.0.4 to 3.0.5 by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/817
+- chore(deps): bump the dependencies group with 4 updates by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/815
+- chore(deps): bump the dependencies group with 17 updates by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/816
+
+## [v1.94.1](https://github.com/k1LoW/tbls/compare/v1.94.0...v1.94.1) - 2026-03-31
+### Other Changes
+- chore(deps): bump golang.org/x/image from 0.36.0 to 0.38.0 by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/812
+- chore(deps): bump github.com/buger/jsonparser from 1.1.1 to 1.1.2 in /scripts/jsonschema by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/813
+
+## [v1.94.0](https://github.com/k1LoW/tbls/compare/v1.93.0...v1.94.0) - 2026-03-25
+### Breaking Changes 🛠
+- fix: hide Description header when table has no comment or definition by @KeitaShimura in https://github.com/k1LoW/tbls/pull/810
+
+## [v1.93.0](https://github.com/k1LoW/tbls/compare/v1.92.3...v1.93.0) - 2026-03-19
+### New Features 🎉
+- Add fts5 support by @zxckaneki666 in https://github.com/k1LoW/tbls/pull/791
+### Other Changes
+- chore(deps): bump filippo.io/edwards25519 from 1.1.0 to 1.1.1 by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/803
+- chore(deps): bump the dependencies group with 19 updates by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/805
+- fix: resolve golangci-lint errors (gosec, revive, staticcheck) by @k1LoW in https://github.com/k1LoW/tbls/pull/806
+- chore(deps): bump goreleaser/goreleaser-action from 6 to 7 in the dependencies group by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/804
+- chore(deps): bump google.golang.org/grpc from 1.78.0 to 1.79.3 by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/807
+
+## [v1.92.3](https://github.com/k1LoW/tbls/compare/v1.92.2...v1.92.3) - 2026-01-07
+### Fix bug 🐛
+- Fix databricks top level arrays by @Ewan-Keith in https://github.com/k1LoW/tbls/pull/794
+- fix: escape double quotes in Mermaid ER diagram relation definitions by @k1LoW in https://github.com/k1LoW/tbls/pull/795
+- fix: freeze github.com/snowflakedb/gosnowflake version by @k1LoW in https://github.com/k1LoW/tbls/pull/799
+### Other Changes
+- chore(deps): bump the dependencies group with 6 updates by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/793
+- fix: handle errors when parsing GOOGLE_APPLICATION_CREDENTIALS_JSON by @k1LoW in https://github.com/k1LoW/tbls/pull/797
+- ci: remove Docker Hub login step from release-test workflow by @k1LoW in https://github.com/k1LoW/tbls/pull/798
+- chore(deps): bump the dependencies group with 3 updates by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/800
+
 ## [v1.92.2](https://github.com/k1LoW/tbls/compare/v1.92.1...v1.92.2) - 2025-12-22
 ### Fix bug 🐛
 - fix: merge viewpoints only by name, not by tables/labels combination by @k1LoW in https://github.com/k1LoW/tbls/pull/787
