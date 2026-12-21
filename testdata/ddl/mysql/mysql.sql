@@ -20,6 +20,9 @@ CREATE TABLE users (
   updated timestamp
 ) COMMENT = 'Users table' AUTO_INCREMENT = 100;
 
+CREATE INDEX users_lower_username_idx ON users ((LOWER(username)));
+CREATE INDEX users_email_lower_username_idx ON users (email, (LOWER(username)));
+
 CREATE TABLE user_options (
   user_id int PRIMARY KEY,
   show_email boolean NOT NULL DEFAULT false,

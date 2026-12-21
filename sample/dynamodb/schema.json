@@ -16,7 +16,7 @@
           "name": "Primary Key",
           "type": "Partition key",
           "def": "[{ AttributeName: \"Name\", KeyType: \"HASH\" }]",
-          "table": null,
+          "table": "Forum",
           "columns": [
             "Name"
           ]
@@ -38,7 +38,7 @@
           "name": "Primary Key",
           "type": "Partition key",
           "def": "[{ AttributeName: \"Id\", KeyType: \"HASH\" }]",
-          "table": null,
+          "table": "ProductCatalog",
           "columns": [
             "Id"
           ]
@@ -69,8 +69,8 @@
         {
           "name": "PostedBy-index",
           "def": "LocalSecondaryIndex { [{ AttributeName: \"Id\", KeyType: \"HASH\" } { AttributeName: \"PostedBy\", KeyType: \"RANGE\" }], { ProjectionType: \"KEYS_ONLY\" } }",
-          "table": null,
-          "columns": null
+          "table": "Reply",
+          "columns": []
         }
       ],
       "constraints": [
@@ -78,7 +78,7 @@
           "name": "Primary Key",
           "type": "Partition key and sort key",
           "def": "[{ AttributeName: \"Id\", KeyType: \"HASH\" } { AttributeName: \"ReplyDateTime\", KeyType: \"RANGE\" }]",
-          "table": null,
+          "table": "Reply",
           "columns": [
             "Id",
             "ReplyDateTime"
@@ -106,7 +106,7 @@
           "name": "Primary Key",
           "type": "Partition key and sort key",
           "def": "[{ AttributeName: \"ForumName\", KeyType: \"HASH\" } { AttributeName: \"Subject\", KeyType: \"RANGE\" }]",
-          "table": null,
+          "table": "Thread",
           "columns": [
             "ForumName",
             "Subject"

@@ -296,6 +296,33 @@ func TestAnalyzeForeignKeyWithQuotedIdentifiers(t *testing.T) {
 	t.Fatal("foreign key from public.tbls_fk_child not found")
 }
 
+func TestAnalyzeVirtualGeneratedColumn(t *testing.T) {
+	db18, err := dburl.Open("pg://postgres:pgpass@localhost:55418/testdb?sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db18.Close() })
+
+	sc := &schema.Schema{Name: "testdb"}
+	if err := New(db18).Analyze(sc); err != nil {
+		t.Fatal(err)
+	}
+	tbl, err := sc.FindTableByName("public.virtual_generated_columns")
+	if err != nil {
+		t.Fatal(err)
+	}
+	col, err := tbl.FindColumnByName("derived")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "GENERATED ALWAYS AS (base + 1) VIRTUAL"; col.ExtraDef != want {
+		t.Errorf("got %q, want %q", col.ExtraDef, want)
+	}
+	if col.Default.Valid {
+		t.Errorf("generated column has an ordinary default: %v", col.Default)
+	}
+}
+
 func TestAnalyzeTemporalForeignKey(t *testing.T) {
 	db18, err := dburl.Open("pg://postgres:pgpass@localhost:55418/testdb?sslmode=disable")
 	if err != nil {
