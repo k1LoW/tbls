@@ -405,10 +405,10 @@ func TestFunctionComment(t *testing.T) {
 		t.Errorf("functions are not ordered by name: %v", names)
 	}
 	want := map[string]string{
-		"testdb.tbls_proc_comment": "proc comment",
-		"testdb.tbls_fn_nocomment": "",
-		"testdb.GetAllComments":    "Retrieves all rows from the comments table",
-		"testdb.CustomerLevel":     "Determines customer tier (PLATINUM, GOLD, SILVER) based on the credit amount",
+		"tbls_proc_comment": "proc comment",
+		"tbls_fn_nocomment": "",
+		"GetAllComments":    "Retrieves all rows from the comments table",
+		"CustomerLevel":     "Determines customer tier (PLATINUM, GOLD, SILVER) based on the credit amount",
 	}
 	if diff := cmp.Diff(got, want); diff != "" {
 		t.Error(diff)
