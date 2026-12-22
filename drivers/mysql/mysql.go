@@ -699,7 +699,7 @@ const queryFunctions = `SELECT r.routine_schema as database_name,
 r.routine_name,
 r.routine_type AS type,
 r.data_type AS return_type,
-GROUP_CONCAT(CONCAT(p.parameter_name, ' ', p.data_type) SEPARATOR '; ') AS parameter,
+GROUP_CONCAT(CONCAT(p.parameter_name, ' ', p.data_type) ORDER BY p.ordinal_position SEPARATOR '; ') AS parameter,
 r.routine_comment AS comment
 FROM information_schema.routines r
 LEFT JOIN information_schema.parameters p
