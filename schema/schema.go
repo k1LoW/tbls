@@ -204,6 +204,7 @@ type Function struct {
 	ReturnType string `json:"return_type" yaml:"returnType"`
 	Arguments  string `json:"arguments"`
 	Type       string `json:"type"`
+	Comment    string `json:"comment,omitempty"`
 }
 
 type Enum struct {
@@ -315,6 +316,15 @@ L:
 func (s *Schema) HasTableWithLabels() bool {
 	for _, t := range s.Tables {
 		if len(t.Labels) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Schema) HasFunctionWithComment() bool {
+	for _, f := range s.Functions {
+		if f.Comment != "" {
 			return true
 		}
 	}

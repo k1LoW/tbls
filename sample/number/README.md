@@ -25,10 +25,10 @@ Sample database document.
 
 ## Stored procedures and functions
 
-| # | Name | ReturnType | Arguments | Type |
-| - | ---- | ------- | ------- | ---- |
-| 1 | CustomerLevel | varchar | credit decimal | FUNCTION |
-| 2 | GetAllComments |  |  | PROCEDURE |
+| # | Name | ReturnType | Arguments | Type | Comment |
+| - | ---- | ------- | ------- | ---- | ------- |
+| 1 | CustomerLevel | varchar | credit decimal | FUNCTION | Determines customer tier (PLATINUM, GOLD, SILVER) based on the credit amount |
+| 2 | GetAllComments |  |  | PROCEDURE | Retrieves all rows from the comments table |
 
 ## Relations
 

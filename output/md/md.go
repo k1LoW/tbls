@@ -516,7 +516,7 @@ func (m *Md) makeSchemaTemplateData(s *schema.Schema) map[string]interface{} {
 	tablesData := m.tablesData(s.Tables, number, adjust, showOnlyFirstParagraph, hasTableWithLabels)
 
 	// Functions
-	functionsData := m.functionsData(s.Functions, number, adjust)
+	functionsData := m.functionsData(s.Functions, number, adjust, s.HasFunctionWithComment())
 
 	// Viewpoints
 	viewpointsData := m.viewpointsData(s.Viewpoints, number, adjust, showOnlyFirstParagraph)
@@ -852,7 +852,7 @@ func (m *Md) tablesData(tables []*schema.Table, number, adjust, showOnlyFirstPar
 	return data
 }
 
-func (m *Md) functionsData(functions []*schema.Function, number, adjust bool) [][]string {
+func (m *Md) functionsData(functions []*schema.Function, number, adjust, hasFunctionWithComment bool) [][]string {
 	data := [][]string{}
 	header := []string{
 		m.config.MergedDict.Lookup("Name"),
@@ -861,6 +861,10 @@ func (m *Md) functionsData(functions []*schema.Function, number, adjust bool) []
 		m.config.MergedDict.Lookup("Type"),
 	}
 	headerLine := []string{"----", "-------", "-------", "----"}
+	if hasFunctionWithComment {
+		header = append(header, m.config.MergedDict.Lookup("Comment"))
+		headerLine = append(headerLine, "-------")
+	}
 	data = append(data,
 		header,
 		headerLine,
@@ -872,6 +876,9 @@ func (m *Md) functionsData(functions []*schema.Function, number, adjust bool) []
 			f.ReturnType,
 			f.Arguments,
 			f.Type,
+		}
+		if hasFunctionWithComment {
+			d = append(d, mdEscRep.Replace(f.Comment))
 		}
 		data = append(data, d)
 	}

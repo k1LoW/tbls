@@ -377,3 +377,47 @@ func TestAnalyzeTemporalForeignKey(t *testing.T) {
 		t.Error(diff)
 	}
 }
+
+func TestFunctionComment(t *testing.T) {
+	defer func() {
+		_, _ = db.Exec(`DROP FUNCTION IF EXISTS tbls_fn_comment(text)`)
+		_, _ = db.Exec(`DROP FUNCTION IF EXISTS tbls_fn_comment(int)`)
+	}()
+	// Create the overloads in descending argument order so that creation order and argument order differ.
+	if _, err := db.Exec(`CREATE FUNCTION tbls_fn_comment(a text) RETURNS int AS 'SELECT 1' LANGUAGE SQL`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE FUNCTION tbls_fn_comment(a int) RETURNS int AS 'SELECT 2' LANGUAGE SQL`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`COMMENT ON FUNCTION tbls_fn_comment(int) IS 'int version'`); err != nil {
+		t.Fatal(err)
+	}
+
+	sc := &schema.Schema{Name: "testdb"}
+	if err := New(db).Analyze(sc); err != nil {
+		t.Fatal(err)
+	}
+
+	var got [][2]string
+	var updated *schema.Function
+	for _, f := range sc.Functions {
+		switch f.Name {
+		case "public.tbls_fn_comment":
+			got = append(got, [2]string{f.Arguments, f.Comment})
+		case "public.update_updated":
+			updated = f
+		}
+	}
+	want := [][2]string{{"a text", ""}, {"a integer", "int version"}}
+	if diff := cmp.Diff(got, want); diff != "" {
+		t.Error(diff)
+	}
+	if updated == nil {
+		t.Fatal("public.update_updated not found")
+	}
+	wantComment := "Trigger function that automatically sets the updated column to the current timestamp whenever a row is updated."
+	if updated.Comment != wantComment {
+		t.Errorf("got %q, want %q", updated.Comment, wantComment)
+	}
+}

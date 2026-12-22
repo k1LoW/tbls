@@ -622,3 +622,23 @@ func TestFindViewpoint(t *testing.T) {
 		}
 	}
 }
+
+func TestSchema_HasFunctionWithComment(t *testing.T) {
+	tests := []struct {
+		name      string
+		functions []*Function
+		want      bool
+	}{
+		{"no functions", nil, false},
+		{"no comments", []*Function{{Name: "a"}, {Name: "b"}}, false},
+		{"one comment", []*Function{{Name: "a"}, {Name: "b", Comment: "comment"}}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := &Schema{Functions: tt.functions}
+			if got := s.HasFunctionWithComment(); got != tt.want {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

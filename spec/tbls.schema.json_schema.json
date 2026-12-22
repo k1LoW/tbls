@@ -155,6 +155,9 @@
         },
         "type": {
           "type": "string"
+        },
+        "comment": {
+          "type": "string"
         }
       },
       "additionalProperties": false,

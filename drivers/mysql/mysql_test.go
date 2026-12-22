@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"testing"
 
@@ -370,5 +371,87 @@ func TestLongIndexAndConstraintDefinitions(t *testing.T) {
 	}
 	if diff := cmp.Diff(cols, fk.ReferencedColumns); diff != "" {
 		t.Errorf("foreign key referenced columns (-want +got):\n%s", diff)
+	}
+}
+
+func TestFunctionComment(t *testing.T) {
+	defer func() {
+		_, _ = db.Exec(`DROP PROCEDURE IF EXISTS tbls_proc_comment`)
+		_, _ = db.Exec(`DROP FUNCTION IF EXISTS tbls_fn_nocomment`)
+	}()
+	if _, err := db.Exec(`CREATE PROCEDURE tbls_proc_comment() COMMENT 'proc comment' BEGIN SELECT 1; END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE FUNCTION tbls_fn_nocomment() RETURNS int DETERMINISTIC RETURN 1`); err != nil {
+		t.Fatal(err)
+	}
+
+	sc := &schema.Schema{Name: "testdb"}
+	driver, err := New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Analyze(sc); err != nil {
+		t.Fatal(err)
+	}
+
+	got := map[string]string{}
+	var names []string
+	for _, f := range sc.Functions {
+		got[f.Name] = f.Comment
+		names = append(names, f.Name)
+	}
+	if !sort.StringsAreSorted(names) {
+		t.Errorf("functions are not ordered by name: %v", names)
+	}
+	want := map[string]string{
+		"tbls_proc_comment": "proc comment",
+		"tbls_fn_nocomment": "",
+		"GetAllComments":    "Retrieves all rows from the comments table",
+		"CustomerLevel":     "Determines customer tier (PLATINUM, GOLD, SILVER) based on the credit amount",
+	}
+	if diff := cmp.Diff(got, want); diff != "" {
+		t.Error(diff)
+	}
+}
+
+func TestFunctionArgumentsOrder(t *testing.T) {
+	// The wrong concatenation order only shows up for some routines, so create enough of them
+	const n = 30
+	name := func(i int) string { return fmt.Sprintf("tbls_args_%03d", i) }
+	defer func() {
+		for i := 0; i < n; i++ {
+			_, _ = db.Exec(fmt.Sprintf(`DROP FUNCTION IF EXISTS %s`, name(i)))
+		}
+	}()
+	for i := 0; i < n; i++ {
+		q := fmt.Sprintf(`CREATE FUNCTION %s(name varchar(10), email varchar(10), age int, city text) RETURNS int DETERMINISTIC RETURN 1`, name(i))
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	sc := &schema.Schema{Name: "testdb"}
+	driver, err := New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := driver.Analyze(sc); err != nil {
+		t.Fatal(err)
+	}
+
+	want := "name varchar; email varchar; age int; city text"
+	found := 0
+	for _, f := range sc.Functions {
+		if !strings.HasPrefix(f.Name, "tbls_args_") {
+			continue
+		}
+		found++
+		if f.Arguments != want {
+			t.Errorf("%s arguments\ngot  %s\nwant %s", f.Name, f.Arguments, want)
+		}
+	}
+	if found != n {
+		t.Errorf("got %d functions, want %d", found, n)
 	}
 }

@@ -17,10 +17,10 @@
 
 ## Stored procedures and functions
 
-| 名前           | ReturnType | Arguments      | タイプ    |
-| -------------- | ---------- | -------------- | --------- |
-| CustomerLevel  | varchar    | credit decimal | FUNCTION  |
-| GetAllComments |            |                | PROCEDURE |
+| 名前           | ReturnType | Arguments      | タイプ    | コメント                                                                     |
+| -------------- | ---------- | -------------- | --------- | ---------------------------------------------------------------------------- |
+| CustomerLevel  | varchar    | credit decimal | FUNCTION  | Determines customer tier (PLATINUM, GOLD, SILVER) based on the credit amount |
+| GetAllComments |            |                | PROCEDURE | Retrieves all rows from the comments table                                   |
 
 ## ER図
 
