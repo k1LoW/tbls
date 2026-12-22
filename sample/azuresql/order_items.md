@@ -19,7 +19,7 @@
 | UQ__order_it_* | UNIQUE | NONCLUSTERED, unique, part of a UNIQUE constraint, [ order_id, product_id ] |
 | order_items_order_id_fk | FOREIGN KEY | FOREIGN KEY(order_id) REFERENCES orders(id) ON UPDATE NO_ACTION ON DELETE CASCADE |
 | order_items_product_id_fk | FOREIGN KEY | FOREIGN KEY(product_id) REFERENCES products(id) ON UPDATE NO_ACTION ON DELETE NO_ACTION |
-| CK__order_ite__quant_* | CHECK | CHECK([quantity]>(0)) |
+| CK__order_ite__quant_* | CHECK | CHECK([quantity]\>(0)) |
 
 ## Indexes
 
