@@ -2,7 +2,5 @@
 	vPrefix = true
 	releaseBranch = main
 	versionFile = version/version.go
-	majorLabels = "tagpr:major"
-	minorLabels = "tagpr:minor"
 	release = draft
 	command = "make prerelease_for_tagpr"
