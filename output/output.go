@@ -20,6 +20,21 @@ type Output interface {
 
 var escapeMermaidRe = regexp.MustCompile(`[^a-zA-Z0-9_\-]`)
 
+var (
+	// Characters Mermaid does not accept in an attribute name.
+	escapeMermaidNameRe = regexp.MustCompile(`[^a-zA-Z0-9_\-\[\]\(\)\*.,\x{00B5}\x{00C0}-\x{10FFFF}]`)
+	// Starts Mermaid does not accept: a disallowed first character, or a word it reads as a key (PK, FK, UK).
+	mermaidNamePrefixRe = regexp.MustCompile(`(?i)^(?:[^a-zA-Z_\*\x{00C0}-\x{10FFFF}]|(?:pk|fk|uk)\b)`)
+)
+
+func escapeMermaidName(name string) string {
+	name = escapeMermaidNameRe.ReplaceAllString(name, "_")
+	if mermaidNamePrefixRe.MatchString(name) {
+		return "_" + name
+	}
+	return name
+}
+
 func Funcs(d *dict.Dict) map[string]interface{} {
 	return template.FuncMap{
 		"nl2br": func(text string) string {
@@ -56,6 +71,7 @@ func Funcs(d *dict.Dict) map[string]interface{} {
 		"escape_mermaid": func(text string) string {
 			return escapeMermaidRe.ReplaceAllString(text, "_")
 		},
+		"escape_mermaid_name": escapeMermaidName,
 		"lcardi": func(c schema.Cardinality) string {
 			switch c {
 			case schema.ZeroOrOne:
