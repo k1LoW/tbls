@@ -23,6 +23,7 @@ func TestOutputColumnNames(t *testing.T) {
 		{"uk_code", "uk_code"},
 		{"_id", "_id"},
 		{"*a", "*a"},
+		{"(old)", "_(old)"},
 		{"a,b[0]", "a,b[0]"},
 		{"latency_µs", "latency_µs"},
 		{"unit price", "unit_price"},
@@ -36,8 +37,12 @@ func TestOutputColumnNames(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := &schema.Schema{Name: "s", Tables: []*schema.Table{
-				{Name: "t", Columns: []*schema.Column{{Name: tt.name, Type: "text"}}},
+			col := &schema.Column{Name: tt.name, Type: "text"}
+			// a column without a type, which SQLite allows, needs a placeholder
+			parent := &schema.Table{Name: "t", Columns: []*schema.Column{col, {Name: "untyped"}}}
+			child := &schema.Table{Name: "c", Columns: []*schema.Column{{Name: "t_id", Type: "text"}}}
+			s := &schema.Schema{Name: "s", Tables: []*schema.Table{parent, child}, Relations: []*schema.Relation{
+				{Table: child, Columns: child.Columns, ParentTable: parent, ParentColumns: []*schema.Column{col}},
 			}}
 			if err := s.Repair(); err != nil {
 				t.Fatal(err)
@@ -51,15 +56,18 @@ func TestOutputColumnNames(t *testing.T) {
 			}
 			o := New(c)
 			for label, output := range map[string]func(io.Writer) error{
-				"schema": func(wr io.Writer) error { return o.OutputSchema(wr, s) },
-				"table":  func(wr io.Writer) error { return o.OutputTable(wr, s.Tables[0]) },
+				"schema":  func(wr io.Writer) error { return o.OutputSchema(wr, s) },
+				"table":   func(wr io.Writer) error { return o.OutputTable(wr, parent) },
+				"related": func(wr io.Writer) error { return o.OutputTable(wr, child) },
 			} {
 				got := &bytes.Buffer{}
 				if err := output(got); err != nil {
 					t.Fatal(err)
 				}
-				if want := "\n  text " + tt.want + "\n"; !strings.Contains(got.String(), want) {
-					t.Errorf("%s output does not contain %q:\n%s", label, want, got.String())
+				for _, want := range []string{"\n  text " + tt.want, "\n  _ untyped\n"} {
+					if !strings.Contains(got.String(), want) {
+						t.Errorf("%s output does not contain %q:\n%s", label, want, got.String())
+					}
 				}
 			}
 		})
