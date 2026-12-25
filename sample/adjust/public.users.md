@@ -17,12 +17,12 @@ Users table
 
 ## Constraints
 
-| Name                 | Type        | Definition                                  |
-| -------------------- | ----------- | ------------------------------------------- |
-| users_username_check | CHECK       | CHECK ((char_length((username)::text) > 4)) |
-| users_pkey           | PRIMARY KEY | PRIMARY KEY (id)                            |
-| users_username_key   | UNIQUE      | UNIQUE (username)                           |
-| users_email_key      | UNIQUE      | UNIQUE (email)                              |
+| Name                 | Type        | Definition                                   |
+| -------------------- | ----------- | -------------------------------------------- |
+| users_username_check | CHECK       | CHECK ((char_length((username)::text) \> 4)) |
+| users_pkey           | PRIMARY KEY | PRIMARY KEY (id)                             |
+| users_username_key   | UNIQUE      | UNIQUE (username)                            |
+| users_email_key      | UNIQUE      | UNIQUE (email)                               |
 
 ## Indexes
 
