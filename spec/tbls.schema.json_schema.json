@@ -220,6 +220,39 @@
       },
       "type": "array"
     },
+    "Policy": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "permissive": {
+          "type": "boolean"
+        },
+        "command": {
+          "type": "string"
+        },
+        "roles": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "using": {
+          "type": "string"
+        },
+        "with_check": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "permissive",
+        "command",
+        "roles"
+      ]
+    },
     "Relation": {
       "properties": {
         "table": {
@@ -275,6 +308,27 @@
         "parent_table",
         "parent_columns",
         "def"
+      ]
+    },
+    "RowSecurity": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "forced": {
+          "type": "boolean"
+        },
+        "policies": {
+          "items": {
+            "$ref": "#/$defs/Policy"
+          },
+          "type": "array"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "enabled"
       ]
     },
     "Schema": {
@@ -359,6 +413,9 @@
             "$ref": "#/$defs/Trigger"
           },
           "type": "array"
+        },
+        "row_security": {
+          "$ref": "#/$defs/RowSecurity"
         },
         "def": {
           "type": "string"
