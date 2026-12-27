@@ -683,6 +683,12 @@ LEFT JOIN pg_namespace AS fns ON fcls.relnamespace = fns.oid
 LEFT JOIN pg_description AS descr ON cons.oid = descr.objoid
 WHERE
 cons.conrelid = $1::oid
+-- A foreign key to a partitioned table has a copy on the same table for each partition.
+-- conparentid does not exist before PostgreSQL 11, hence to_jsonb.
+AND NOT EXISTS (
+  SELECT 1 FROM pg_constraint AS parent
+  WHERE parent.oid = (to_jsonb(cons)->>'conparentid')::oid AND parent.conrelid = cons.conrelid
+)
 GROUP BY cons.conindid, cons.conname, cons.contype, cons.oid, trig.oid, fns.nspname, fcls.relname, descr.description, cons.conkey, cons.confkey, cons.conrelid, cons.confrelid
 ORDER BY cons.conindid, cons.conname`
 }
