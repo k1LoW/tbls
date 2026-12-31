@@ -14,7 +14,6 @@ import (
 	"github.com/samber/lo"
 )
 
-var reFK = regexp.MustCompile(`FOREIGN KEY \((.+)\) REFERENCES ([^\s\)]+)\s?\(([^\)]+)\)`)
 var reFTS = regexp.MustCompile(`(?i)USING\s+fts([345])`)
 
 var shadowTables []string
@@ -63,6 +62,7 @@ WHERE name != 'sqlite_sequence' AND (type = 'table' OR type = 'view');`)
 	defer tableRows.Close()
 
 	relations := []*schema.Relation{}
+	relationFKs := []*fk{} // relationFKs[i] is the foreign key of relations[i]
 
 	tables := []*schema.Table{}
 	for tableRows.Next() {
@@ -242,6 +242,7 @@ WHERE name != 'sqlite_sequence' AND (type = 'table' OR type = 'view');`)
 				Def:   foreignKeyDef,
 			}
 			relations = append(relations, relation)
+			relationFKs = append(relationFKs, f)
 
 			constraints = append(constraints, constraint)
 		}
@@ -405,26 +406,23 @@ SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ? ORDE
 	s.Tables = filtered
 
 	// Relations
-	for _, r := range relations {
-		strColumns, strParentTable, strParentColumns, err := parseFK(r.Def)
-		if err != nil {
-			return err
-		}
-		for _, c := range strColumns {
-			column, err := r.Table.FindColumnByName(c)
+	for i, r := range relations {
+		f := relationFKs[i]
+		for _, c := range f.ColumnNames {
+			column, err := findColumn(r.Table, c)
 			if err != nil {
 				return err
 			}
 			r.Columns = append(r.Columns, column)
 			column.ParentRelations = append(column.ParentRelations, r)
 		}
-		parentTable, err := s.FindTableByName(strParentTable)
+		parentTable, err := findTable(s, f.ForeignTableName)
 		if err != nil {
 			return err
 		}
 		r.ParentTable = parentTable
-		for _, c := range strParentColumns {
-			column, err := parentTable.FindColumnByName(c)
+		for _, c := range f.ForeignColumnNames {
+			column, err := findColumn(parentTable, c)
 			if err != nil {
 				return err
 			}
@@ -489,6 +487,35 @@ func (l *Sqlite) primaryKeyColumns(tableName string) ([]string, error) {
 	return columns, rows.Err()
 }
 
+// findTable returns the table a foreign key refers to. SQLite identifiers are
+// case-insensitive, so the REFERENCES clause may spell the name differently.
+func findTable(s *schema.Schema, name string) (*schema.Table, error) {
+	table, err := s.FindTableByName(name)
+	if err == nil {
+		return table, nil
+	}
+	for _, t := range s.Tables {
+		if strings.EqualFold(t.Name, name) {
+			return t, nil
+		}
+	}
+	return nil, err
+}
+
+// findColumn is findTable for the columns of a foreign key.
+func findColumn(t *schema.Table, name string) (*schema.Column, error) {
+	column, err := t.FindColumnByName(name)
+	if err == nil {
+		return column, nil
+	}
+	for _, c := range t.Columns {
+		if strings.EqualFold(c.Name, name) {
+			return c, nil
+		}
+	}
+	return nil, err
+}
+
 func convertColumnNullable(str string) bool {
 	return str != "1"
 }
@@ -548,18 +575,4 @@ func parseCheckConstraints(table *schema.Table, sql string) []*schema.Constraint
 	}
 
 	return constraints
-}
-
-func parseFK(def string) (_ []string, _ string, _ []string, err error) {
-	defer func() {
-		err = errors.WithStack(err)
-	}()
-	result := reFK.FindAllStringSubmatch(def, -1)
-	if len(result) < 1 || len(result[0]) < 4 {
-		return nil, "", nil, fmt.Errorf("can not parse foreign key: %s", def)
-	}
-	strColumns := strings.Split(result[0][1], ", ")
-	strParentTable := strings.Trim(result[0][2], `"`)
-	strParentColumns := strings.Split(result[0][3], ", ")
-	return strColumns, strParentTable, strParentColumns, nil
 }

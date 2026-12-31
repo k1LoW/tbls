@@ -290,3 +290,78 @@ func TestGeneratedColumns(t *testing.T) {
 		t.Error(diff)
 	}
 }
+
+func TestForeignKeyNames(t *testing.T) {
+	tests := []struct {
+		name              string
+		ddl               string
+		wantParentTable   string
+		wantColumns       []string
+		wantParentColumns []string
+	}{
+		{
+			name:              "parent table with a space",
+			ddl:               `CREATE TABLE "product categories" (id INTEGER PRIMARY KEY); CREATE TABLE child (parent_id INTEGER REFERENCES "product categories" (id));`,
+			wantParentTable:   "product categories",
+			wantColumns:       []string{"parent_id"},
+			wantParentColumns: []string{"id"},
+		},
+		{
+			name:              "parent table with parentheses",
+			ddl:               `CREATE TABLE "parent(old)" (id INTEGER PRIMARY KEY); CREATE TABLE child (parent_id INTEGER REFERENCES "parent(old)");`,
+			wantParentTable:   "parent(old)",
+			wantColumns:       []string{"parent_id"},
+			wantParentColumns: []string{"id"},
+		},
+		{
+			name:              "column names with commas and parentheses",
+			ddl:               `CREATE TABLE parent ("a, b" INTEGER, "c (d)" INTEGER, PRIMARY KEY ("a, b", "c (d)")); CREATE TABLE child ("x, y" INTEGER, z INTEGER, FOREIGN KEY ("x, y", z) REFERENCES parent ("a, b", "c (d)"));`,
+			wantParentTable:   "parent",
+			wantColumns:       []string{"x, y", "z"},
+			wantParentColumns: []string{"a, b", "c (d)"},
+		},
+		{
+			name:              "different letter case",
+			ddl:               `CREATE TABLE Users (Id INTEGER PRIMARY KEY); CREATE TABLE child (UserId INTEGER, FOREIGN KEY (userid) REFERENCES users (ID));`,
+			wantParentTable:   "Users",
+			wantColumns:       []string{"UserId"},
+			wantParentColumns: []string{"Id"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tdb, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "fk.sqlite3"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tdb.Close()
+			if _, err := tdb.Exec(tt.ddl); err != nil {
+				t.Fatal(err)
+			}
+			sc := &schema.Schema{Name: "fk.sqlite3"}
+			if err := New(tdb).Analyze(sc); err != nil {
+				t.Fatal(err)
+			}
+			if len(sc.Relations) != 1 {
+				t.Fatalf("got %d relations, want 1", len(sc.Relations))
+			}
+			r := sc.Relations[0]
+			if r.ParentTable.Name != tt.wantParentTable {
+				t.Errorf("got parent table %q, want %q", r.ParentTable.Name, tt.wantParentTable)
+			}
+			var got, gotParent []string
+			for _, c := range r.Columns {
+				got = append(got, c.Name)
+			}
+			for _, c := range r.ParentColumns {
+				gotParent = append(gotParent, c.Name)
+			}
+			if diff := cmp.Diff(got, tt.wantColumns); diff != "" {
+				t.Error(diff)
+			}
+			if diff := cmp.Diff(gotParent, tt.wantParentColumns); diff != "" {
+				t.Error(diff)
+			}
+		})
+	}
+}
