@@ -116,3 +116,71 @@ func getFunctionNames(functions []*Function) []string {
 	}
 	return names
 }
+
+func TestSchema_SeparateUsesMostSpecificPattern(t *testing.T) {
+	tests := []struct {
+		name         string
+		opt          *FilterOption
+		wantIncludes []string
+		wantExcludes []string
+	}{
+		{
+			name:         "broad include first",
+			opt:          &FilterOption{Include: []string{"*", "users"}, Exclude: []string{"user*"}},
+			wantIncludes: []string{"users", "posts"},
+			wantExcludes: []string{"user_logs"},
+		},
+		{
+			name:         "broad include last",
+			opt:          &FilterOption{Include: []string{"users", "*"}, Exclude: []string{"user*"}},
+			wantIncludes: []string{"users", "posts"},
+			wantExcludes: []string{"user_logs"},
+		},
+		{
+			name:         "broad exclude first",
+			opt:          &FilterOption{Include: []string{"user*"}, Exclude: []string{"*", "user_logs"}},
+			wantIncludes: []string{"users"},
+			wantExcludes: []string{"user_logs", "posts"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := &Schema{}
+			for _, n := range []string{"users", "user_logs", "posts"} {
+				s.Tables = append(s.Tables, &Table{Name: n})
+				s.Functions = append(s.Functions, &Function{Name: n})
+			}
+			ti, te, err := s.SeparateTablesThatAreIncludedOrNot(tt.opt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fi, fe, err := s.SeparateFunctionsThatAreIncludedOrNot(tt.opt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, got := range []struct {
+				kind     string
+				includes []string
+				excludes []string
+			}{
+				{"tables", tableNames(ti), tableNames(te)},
+				{"functions", getFunctionNames(fi), getFunctionNames(fe)},
+			} {
+				if diff := cmp.Diff(tt.wantIncludes, got.includes); diff != "" {
+					t.Errorf("included %s: %s", got.kind, diff)
+				}
+				if diff := cmp.Diff(tt.wantExcludes, got.excludes); diff != "" {
+					t.Errorf("excluded %s: %s", got.kind, diff)
+				}
+			}
+		})
+	}
+}
+
+func tableNames(tables []*Table) []string {
+	names := []string{}
+	for _, t := range tables {
+		names = append(names, t.Name)
+	}
+	return names
+}
