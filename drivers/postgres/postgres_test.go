@@ -4,7 +4,9 @@ package postgres
 
 import (
 	"database/sql"
+	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"testing"
 
@@ -294,6 +296,47 @@ func TestAnalyzeForeignKeyWithQuotedIdentifiers(t *testing.T) {
 		return
 	}
 	t.Fatal("foreign key from public.tbls_fk_child not found")
+}
+
+func TestAnalyzeForeignKeyToPartitionedTable(t *testing.T) {
+	if _, err := db.Exec(`
+		CREATE TABLE tbls_part_parent (id int PRIMARY KEY) PARTITION BY RANGE (id);
+		CREATE TABLE tbls_part_parent_1 PARTITION OF tbls_part_parent FOR VALUES FROM (1) TO (10);
+		CREATE TABLE tbls_part_parent_2 PARTITION OF tbls_part_parent FOR VALUES FROM (10) TO (20);
+		CREATE TABLE tbls_part_child (
+			parent_id int REFERENCES tbls_part_parent (id),
+			direct_id int REFERENCES tbls_part_parent_1 (id)
+		) PARTITION BY RANGE (parent_id);
+		CREATE TABLE tbls_part_child_1 PARTITION OF tbls_part_child FOR VALUES FROM (1) TO (10);
+	`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := db.Exec(`DROP TABLE tbls_part_child, tbls_part_parent`); err != nil {
+			t.Error(err)
+		}
+	})
+
+	sc := &schema.Schema{Name: "testdb"}
+	if err := New(db).Analyze(sc); err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, rel := range sc.Relations {
+		if strings.HasPrefix(rel.Table.Name, "public.tbls_part_child") {
+			got = append(got, fmt.Sprintf("%s.%s -> %s", rel.Table.Name, rel.Columns[0].Name, rel.ParentTable.Name))
+		}
+	}
+	sort.Strings(got)
+	want := []string{
+		"public.tbls_part_child.direct_id -> public.tbls_part_parent_1",
+		"public.tbls_part_child.parent_id -> public.tbls_part_parent",
+		"public.tbls_part_child_1.direct_id -> public.tbls_part_parent_1",
+		"public.tbls_part_child_1.parent_id -> public.tbls_part_parent",
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("relations (-want +got):\n%s", diff)
+	}
 }
 
 func TestAnalyzeVirtualGeneratedColumn(t *testing.T) {
