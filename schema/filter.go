@@ -182,13 +182,16 @@ func matchLabels(il []string, l Labels) bool {
 	return false
 }
 
+// matchLength returns the length of the most specific pattern that matches e.
 func matchLength(s []string, e string) (int, bool) {
+	length, matched := 0, false
 	for _, v := range s {
 		if wildcard.Match(v, e) {
-			return len(strings.ReplaceAll(v, "*", "")), true
+			length = max(length, len(strings.ReplaceAll(v, "*", "")))
+			matched = true
 		}
 	}
-	return 0, false
+	return length, matched
 }
 
 func (s *Schema) SeparateFunctionsThatAreIncludedOrNot(opt *FilterOption) (_ []*Function, _ []*Function, err error) {
