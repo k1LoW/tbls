@@ -1078,6 +1078,8 @@ func escapeCell(text string, isDef bool) string {
 		start = next
 	}
 	findSpans := true
+	// GitHub does not link inside brackets, so no URL after "[" is sure to be one.
+	firstBracket := indexAnyFrom(text, 0, "[")
 	for i := 0; i < len(text); {
 		switch {
 		case text[i] == '\\' && i+1 < len(text) && strings.IndexByte(asciiPunct, text[i+1]) >= 0:
@@ -1101,7 +1103,7 @@ func escapeCell(text string, isDef bool) string {
 			switch {
 			case !strings.Contains(text[i:end], "`"):
 				i++
-			case isSurelyAutolink(text, i):
+			case i < firstBracket && isSurelyAutolink(text, i):
 				i = end
 			default:
 				findSpans = false
@@ -1139,10 +1141,11 @@ func isAutolinkTrigger(text string, i int) bool {
 }
 
 // isSurelyAutolink reports whether GitHub certainly links the URL whose ":" is
-// at i. It is narrower than what GitHub links on purpose, and gives up on any
-// "[" because GitHub does not link inside brackets.
+// at i. It is narrower than what GitHub links on purpose.
 func isSurelyAutolink(text string, i int) bool {
-	return !strings.Contains(text[:i], "[") && mdURLSchemeRe.MatchString(text[:i]) && mdURLHostRe.MatchString(text[i:])
+	// Six bytes hold the longest scheme and the character before it, so "^" in
+	// mdURLSchemeRe cannot match at a cut that is not the start of text.
+	return mdURLSchemeRe.MatchString(text[max(0, i-len(" https")):i]) && mdURLHostRe.MatchString(text[i:])
 }
 
 // linkTailMayHoldBacktick reports whether the text following "](" may be a link
