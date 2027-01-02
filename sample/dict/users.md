@@ -39,12 +39,12 @@ CREATE TABLE `users` (
 
 ## 制約一覧
 
-| 名前        | タイプ      | 定義                                  |
-| ----------- | ----------- | ------------------------------------- |
-| email       | UNIQUE      | UNIQUE KEY email (email)              |
-| PRIMARY     | PRIMARY KEY | PRIMARY KEY (id)                      |
-| username    | UNIQUE      | UNIQUE KEY username (username)        |
-| users_chk_1 | CHECK       | CHECK ((char_length(`username`) > 4)) |
+| 名前        | タイプ      | 定義                                   |
+| ----------- | ----------- | -------------------------------------- |
+| email       | UNIQUE      | UNIQUE KEY email (email)               |
+| PRIMARY     | PRIMARY KEY | PRIMARY KEY (id)                       |
+| username    | UNIQUE      | UNIQUE KEY username (username)         |
+| users_chk_1 | CHECK       | CHECK ((char_length(`username`) \> 4)) |
 
 ## INDEX一覧
 

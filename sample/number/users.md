@@ -44,7 +44,7 @@ CREATE TABLE `users` (
 | 1 | email | UNIQUE | UNIQUE KEY email (email) |
 | 2 | PRIMARY | PRIMARY KEY | PRIMARY KEY (id) |
 | 3 | username | UNIQUE | UNIQUE KEY username (username) |
-| 4 | users_chk_1 | CHECK | CHECK ((char_length(`username`) > 4)) |
+| 4 | users_chk_1 | CHECK | CHECK ((char_length(`username`) \> 4)) |
 
 ## Indexes
 

@@ -21,7 +21,7 @@ Users table
 | PK__users_* | PRIMARY KEY | CLUSTERED, unique, part of a PRIMARY KEY constraint, [ id ] |
 | UQ__users_* | UNIQUE | NONCLUSTERED, unique, part of a UNIQUE constraint, [ email ] |
 | UQ__users_* | UNIQUE | NONCLUSTERED, unique, part of a UNIQUE constraint, [ username ] |
-| CK__users__username_* | CHECK | CHECK(len([username])>(4)) |
+| CK__users__username_* | CHECK | CHECK(len([username])\>(4)) |
 
 ## Indexes
 

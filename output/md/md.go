@@ -646,12 +646,12 @@ func (m *Md) makeTableTemplateData(t *schema.Table) map[string]interface{} {
 	}
 	for _, c := range t.Constraints {
 		data := []string{
-			c.Name,
-			c.Type,
-			c.Def,
+			mdEscRep.Replace(c.Name),
+			mdEscRep.Replace(c.Type),
+			mdEscRep.Replace(c.Def),
 		}
 		if cComment {
-			data = append(data, c.Comment)
+			data = append(data, mdEscRep.Replace(c.Comment))
 		}
 		constraintsData = append(constraintsData, data)
 	}
@@ -676,11 +676,11 @@ func (m *Md) makeTableTemplateData(t *schema.Table) map[string]interface{} {
 	}
 	for _, i := range t.Indexes {
 		data := []string{
-			i.Name,
-			i.Def,
+			mdEscRep.Replace(i.Name),
+			mdEscRep.Replace(i.Def),
 		}
 		if iComment {
-			data = append(data, i.Comment)
+			data = append(data, mdEscRep.Replace(i.Comment))
 		}
 		indexesData = append(indexesData, data)
 	}
@@ -705,11 +705,11 @@ func (m *Md) makeTableTemplateData(t *schema.Table) map[string]interface{} {
 	}
 	for _, t := range t.Triggers {
 		data := []string{
-			t.Name,
-			t.Def,
+			mdEscRep.Replace(t.Name),
+			mdEscRep.Replace(t.Def),
 		}
 		if tComment {
-			data = append(data, t.Comment)
+			data = append(data, mdEscRep.Replace(t.Comment))
 		}
 		triggersData = append(triggersData, data)
 	}
@@ -872,10 +872,10 @@ func (m *Md) functionsData(functions []*schema.Function, number, adjust, hasFunc
 
 	for _, f := range functions {
 		d := []string{
-			f.Name,
-			f.ReturnType,
-			f.Arguments,
-			f.Type,
+			mdEscRep.Replace(f.Name),
+			mdEscRep.Replace(f.ReturnType),
+			mdEscRep.Replace(f.Arguments),
+			mdEscRep.Replace(f.Type),
 		}
 		if hasFunctionWithComment {
 			d = append(d, mdEscRep.Replace(f.Comment))
@@ -913,8 +913,8 @@ func (m *Md) enumData(enums []*schema.Enum, number, adjust bool) [][]string {
 
 	for _, e := range enums {
 		d := []string{
-			e.Name,
-			strings.Join(e.Values, ", "),
+			mdEscRep.Replace(e.Name),
+			mdEscRep.Replace(strings.Join(e.Values, ", ")),
 		}
 		data = append(data, d)
 	}
