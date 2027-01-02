@@ -714,6 +714,32 @@ func (m *Md) makeTableTemplateData(t *schema.Table) map[string]interface{} {
 		triggersData = append(triggersData, data)
 	}
 
+	var policiesData [][]string
+	if t.RowSecurity != nil && len(t.RowSecurity.Policies) > 0 {
+		lookup := m.config.MergedDict.Lookup
+		policiesData = [][]string{
+			{lookup("Name"), lookup("Mode"), lookup("Command"), lookup("Roles"), lookup("Using"), lookup("With Check")},
+			{"----", "----", "-------", "-----", "-----", "----------"},
+		}
+		for _, p := range t.RowSecurity.Policies {
+			mode := lookup("Restrictive")
+			if p.Permissive {
+				mode = lookup("Permissive")
+			}
+			policiesData = append(policiesData, []string{
+				mdEscRep.Replace(p.Name), mode, p.Command,
+				mdEscRep.Replace(strings.Join(p.Roles, ", ")),
+				mdEscRep.Replace(p.Using), mdEscRep.Replace(p.WithCheck),
+			})
+		}
+		if number {
+			policiesData = m.addNumberToTable(policiesData)
+		}
+		if adjust {
+			policiesData = adjustTable(policiesData)
+		}
+	}
+
 	// Referenced Tables
 	hasReferencedTableWithLabels := false
 	for _, rt := range t.ReferencedTables {
@@ -741,6 +767,7 @@ func (m *Md) makeTableTemplateData(t *schema.Table) map[string]interface{} {
 			"Constraints":      adjustTable(constraintsData),
 			"Indexes":          adjustTable(indexesData),
 			"Triggers":         adjustTable(triggersData),
+			"Policies":         policiesData,
 			"ReferencedTables": adjustTable(referencedTables),
 		}
 	}
@@ -752,6 +779,7 @@ func (m *Md) makeTableTemplateData(t *schema.Table) map[string]interface{} {
 		"Constraints":      constraintsData,
 		"Indexes":          indexesData,
 		"Triggers":         triggersData,
+		"Policies":         policiesData,
 		"ReferencedTables": referencedTables,
 	}
 }

@@ -68,6 +68,18 @@
 {{- end }}
 
 {{ end -}}
+{{ with .Table.RowSecurity -}}
+## {{ "Row-level security" | lookup }}
+
+{{ if .Enabled }}{{ "Enabled" | lookup }}{{ else }}{{ "Disabled" | lookup }}{{ end }}{{ if .Forced }} ({{ "FORCE ROW LEVEL SECURITY" | lookup }}){{ end }}
+
+{{ end -}}
+{{ if .Policies -}}
+{{ range $l := .Policies }}
+|{{ range $d := $l }} {{ $d | nl2br }} |{{ end }}
+{{- end }}
+
+{{ end -}}
 {{- if .er -}}
 ## {{ "Relations" | lookup }}
 

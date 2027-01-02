@@ -138,6 +138,23 @@ type Trigger struct {
 	Comment string `json:"comment,omitempty"`
 }
 
+// RowSecurity describes the row-level security configuration of a table.
+type RowSecurity struct {
+	Enabled  bool      `json:"enabled"`
+	Forced   bool      `json:"forced,omitempty"`
+	Policies []*Policy `json:"policies,omitempty"`
+}
+
+// Policy is a PostgreSQL row-level security policy.
+type Policy struct {
+	Name       string   `json:"name"`
+	Permissive bool     `json:"permissive"`
+	Command    string   `json:"command"`
+	Roles      []string `json:"roles"`
+	Using      string   `json:"using,omitempty"`
+	WithCheck  string   `json:"with_check,omitempty" yaml:"withCheck,omitempty"`
+}
+
 // Column is the struct for table column.
 type Column struct {
 	Name            string
@@ -173,6 +190,7 @@ type Table struct {
 	Indexes          []*Index
 	Constraints      []*Constraint
 	Triggers         []*Trigger
+	RowSecurity      *RowSecurity
 	Def              string
 	Labels           Labels
 	ReferencedTables []*Table

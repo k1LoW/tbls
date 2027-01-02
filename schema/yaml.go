@@ -19,6 +19,7 @@ func (t Table) MarshalYAML() ([]byte, error) {
 		Indexes          []*Index      `yaml:"indexes,omitempty"`
 		Constraints      []*Constraint `yaml:"constraints,omitempty"`
 		Triggers         []*Trigger    `yaml:"triggers,omitempty"`
+		RowSecurity      *RowSecurity  `yaml:"rowSecurity,omitempty"`
 		Def              string        `yaml:"def,omitempty"`
 		Labels           Labels        `yaml:"labels,omitempty"`
 		ReferencedTables []string      `yaml:"referencedTables,omitempty"`
@@ -30,6 +31,7 @@ func (t Table) MarshalYAML() ([]byte, error) {
 		Indexes:          t.Indexes,
 		Constraints:      t.Constraints,
 		Triggers:         t.Triggers,
+		RowSecurity:      t.RowSecurity,
 		Def:              t.Def,
 		Labels:           t.Labels,
 		ReferencedTables: referencedTables,
@@ -126,6 +128,7 @@ func (t *Table) UnmarshalYAML(data []byte) error {
 		Indexes          []*Index      `yaml:"indexes,omitempty"`
 		Constraints      []*Constraint `yaml:"constraints,omitempty"`
 		Triggers         []*Trigger    `yaml:"triggers,omitempty"`
+		RowSecurity      *RowSecurity  `yaml:"rowSecurity,omitempty"`
 		Def              string        `yaml:"def,omitempty"`
 		Labels           Labels        `yaml:"labels,omitempty"`
 		ReferencedTables []string      `yaml:"referencedTables,omitempty"`
@@ -141,6 +144,7 @@ func (t *Table) UnmarshalYAML(data []byte) error {
 	t.Indexes = s.Indexes
 	t.Constraints = s.Constraints
 	t.Triggers = s.Triggers
+	t.RowSecurity = s.RowSecurity
 	t.Def = s.Def
 	t.Labels = s.Labels
 	for _, rt := range s.ReferencedTables {
