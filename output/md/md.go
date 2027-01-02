@@ -26,6 +26,14 @@ import (
 // Add when a case of actual display collapse appears.
 var mdEscRep = strings.NewReplacer(`|`, `\|`, "<", `\<`, ">", `\>`)
 
+// mdDefEscRep is mdEscRep plus the backslash, for text that is not Markdown.
+var mdDefEscRep = strings.NewReplacer(`\`, `\\`, `|`, `\|`, "<", `\<`, ">", `\>`)
+
+// mdCodeEscRep is a replacer for the inside of a code span in a table cell.
+// Only the pipe is escaped, because GFM resolves `\|` before it parses inlines
+// and shows any other backslash in a code span literally.
+var mdCodeEscRep = strings.NewReplacer(`|`, `\|`)
+
 var _ output.Output = &Md{}
 
 //go:embed templates/*
@@ -648,10 +656,10 @@ func (m *Md) makeTableTemplateData(t *schema.Table) map[string]interface{} {
 		data := []string{
 			mdEscRep.Replace(c.Name),
 			mdEscRep.Replace(c.Type),
-			mdEscRep.Replace(c.Def),
+			escapeDef(c.Def),
 		}
 		if cComment {
-			data = append(data, mdEscRep.Replace(c.Comment))
+			data = append(data, escapeComment(c.Comment))
 		}
 		constraintsData = append(constraintsData, data)
 	}
@@ -677,10 +685,10 @@ func (m *Md) makeTableTemplateData(t *schema.Table) map[string]interface{} {
 	for _, i := range t.Indexes {
 		data := []string{
 			mdEscRep.Replace(i.Name),
-			mdEscRep.Replace(i.Def),
+			escapeDef(i.Def),
 		}
 		if iComment {
-			data = append(data, mdEscRep.Replace(i.Comment))
+			data = append(data, escapeComment(i.Comment))
 		}
 		indexesData = append(indexesData, data)
 	}
@@ -706,10 +714,10 @@ func (m *Md) makeTableTemplateData(t *schema.Table) map[string]interface{} {
 	for _, t := range t.Triggers {
 		data := []string{
 			mdEscRep.Replace(t.Name),
-			mdEscRep.Replace(t.Def),
+			escapeDef(t.Def),
 		}
 		if tComment {
-			data = append(data, mdEscRep.Replace(t.Comment))
+			data = append(data, escapeComment(t.Comment))
 		}
 		triggersData = append(triggersData, data)
 	}
@@ -1025,4 +1033,64 @@ func outputExists(s *schema.Schema, path string) bool {
 		}
 	}
 	return false
+}
+
+// escapeDef escapes a definition for a table cell so that it is shown as written.
+func escapeDef(def string) string {
+	return escapeCell(def, mdDefEscRep, false)
+}
+
+// escapeComment escapes a comment for a table cell. Backslashes are kept as is,
+// because a comment may contain Markdown escapes on purpose.
+func escapeComment(comment string) string {
+	return escapeCell(comment, mdEscRep, true)
+}
+
+// escapeCell applies textRep outside code spans and mdCodeEscRep inside them.
+// backslashEscapes tells whether a backslash in text still escapes the next
+// character after textRep is applied, so that "\`" does not open a code span.
+func escapeCell(text string, textRep *strings.Replacer, backslashEscapes bool) string {
+	var b strings.Builder
+	start := 0
+	for i := 0; i < len(text); {
+		switch {
+		case backslashEscapes && text[i] == '\\':
+			i += 2
+		case text[i] == '`':
+			n := backtickRunLen(text[i:])
+			end := codeSpanEnd(text, i+n, n)
+			if end < 0 {
+				i += n
+				continue
+			}
+			b.WriteString(textRep.Replace(text[start:i]))
+			b.WriteString(mdCodeEscRep.Replace(text[i:end]))
+			i, start = end, end
+		default:
+			i++
+		}
+	}
+	b.WriteString(textRep.Replace(text[start:]))
+	return b.String()
+}
+
+// codeSpanEnd returns the index just after the first run of exactly n backticks
+// at or after from, or -1 if there is none.
+func codeSpanEnd(text string, from, n int) int {
+	for i := from; i < len(text); {
+		if text[i] != '`' {
+			i++
+			continue
+		}
+		l := backtickRunLen(text[i:])
+		i += l
+		if l == n {
+			return i
+		}
+	}
+	return -1
+}
+
+func backtickRunLen(text string) int {
+	return len(text) - len(strings.TrimLeft(text, "`"))
 }
