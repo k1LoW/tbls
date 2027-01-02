@@ -2,6 +2,7 @@ package schema
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	wildcard "github.com/IGLOU-EU/go-wildcard/v2"
@@ -49,8 +50,8 @@ func (s *Schema) SeparateTablesThatAreIncludedOrNot(opt *FilterOption) (_ []*Tab
 	defer func() {
 		err = errors.WithStack(err)
 	}()
-	i := append(opt.Include, s.NormalizeTableNames(opt.Include)...)
-	e := append(opt.Exclude, s.NormalizeTableNames(opt.Exclude)...)
+	i := s.filterPatterns(opt.Include)
+	e := s.filterPatterns(opt.Exclude)
 
 	includes := []*Table{}
 	excludes := []*Table{}
@@ -191,12 +192,17 @@ func matchLength(s []string, e string) (int, bool) {
 	return 0, false
 }
 
+func (s *Schema) filterPatterns(patterns []string) []string {
+	// Keep normalized matches first and preserve the original globs for other schemas.
+	return append(s.NormalizeTableNames(slices.Clone(patterns)), patterns...)
+}
+
 func (s *Schema) SeparateFunctionsThatAreIncludedOrNot(opt *FilterOption) (_ []*Function, _ []*Function, err error) {
 	defer func() {
 		err = errors.WithStack(err)
 	}()
-	i := append(opt.Include, s.NormalizeTableNames(opt.Include)...)
-	e := append(opt.Exclude, s.NormalizeTableNames(opt.Exclude)...)
+	i := s.filterPatterns(opt.Include)
+	e := s.filterPatterns(opt.Exclude)
 
 	includes := []*Function{}
 	excludes := []*Function{}

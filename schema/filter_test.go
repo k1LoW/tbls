@@ -6,6 +6,29 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
+func TestSchemaFilterPostgresWildcardAcrossSchemas(t *testing.T) {
+	s := &Schema{
+		Driver: &Driver{Name: "postgres", Meta: &DriverMeta{CurrentSchema: "public"}},
+		Tables: []*Table{
+			{Name: "public.orders"},
+			{Name: "public.orders_archive"},
+			{Name: "analytics.orders"},
+			{Name: "analytics.orders_archive"},
+		},
+	}
+	if err := s.Filter(&FilterOption{Exclude: []string{"*_archive"}}); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, table := range s.Tables {
+		got = append(got, table.Name)
+	}
+	want := []string{"public.orders", "analytics.orders"}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("filtered tables mismatch (-want +got):\n%s", diff)
+	}
+}
+
 func TestSchema_SeparateFunctionsThatAreIncludedOrNot(t *testing.T) {
 	tests := []struct {
 		name         string
