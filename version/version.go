@@ -4,4 +4,4 @@ package version //nolint:revive
 const Name string = "tbls"
 
 // Version for this.
-var Version = "1.98.0"
+var Version = "1.99.0"
