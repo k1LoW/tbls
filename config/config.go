@@ -2,10 +2,12 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	wildcard "github.com/IGLOU-EU/go-wildcard/v2"
@@ -574,14 +576,22 @@ func (c *Config) ModifySchema(s *schema.Schema) error {
 }
 
 // MergeAdditionalData merge relations: comments: to schema.Schema.
+//
+// If relations: or comments: refer to objects that s does not have, it returns an error that wraps
+// *MismatchError. A relation with any mismatch is skipped as a whole, and everything else that matches
+// is still applied to s, so a caller can tolerate the mismatches and continue. Any other error is
+// returned alone and may leave s partly merged.
 func (c *Config) MergeAdditionalData(s *schema.Schema) error {
-	if err := mergeAdditionalRelations(s, c.Relations); err != nil {
+	relationMismatches, err := mergeAdditionalRelations(s, c.Relations)
+	if err != nil {
 		return err
 	}
-	if err := mergeAdditionalComments(s, c.Comments); err != nil {
-		return err
+	commentMismatches := mergeAdditionalComments(s, c.Comments)
+	mismatches := lo.Uniq(slices.Concat(relationMismatches, commentMismatches))
+	if len(mismatches) == 0 {
+		return nil
 	}
-	return nil
+	return errors.WithStack(&MismatchError{Mismatches: mismatches})
 }
 
 // FilterTables filter tables from schema.Schema using include: and exclude: and includeLabels.
@@ -661,21 +671,21 @@ func (c *Config) detectShowColumnsForER(s *schema.Schema) error {
 	return nil
 }
 
-func mergeAdditionalRelations(s *schema.Schema, relations []AdditionalRelation) (err error) {
+func mergeAdditionalRelations(s *schema.Schema, relations []AdditionalRelation) (mismatches []Mismatch, err error) {
 	defer func() {
 		err = errors.WithStack(err)
 	}()
 	for _, r := range relations {
 		if len(r.Columns) == 0 || len(r.ParentColumns) == 0 {
-			return fmt.Errorf("failed to add relation: columns and parentColumns are required (table: %q, parentTable: %q)", r.Table, r.ParentTable)
+			return nil, fmt.Errorf("failed to add relation: columns and parentColumns are required (table: %q, parentTable: %q)", r.Table, r.ParentTable)
 		}
 		c, err := schema.ToCardinality(r.Cardinality)
 		if err != nil {
-			return fmt.Errorf("failed to add relation: %w", err)
+			return nil, fmt.Errorf("failed to add relation: %w", err)
 		}
 		pc, err := schema.ToCardinality(r.ParentCardinality)
 		if err != nil {
-			return fmt.Errorf("failed to add relation: %w", err)
+			return nil, fmt.Errorf("failed to add relation: %w", err)
 		}
 		relation := &schema.Relation{
 			Cardinality:       c,
@@ -687,28 +697,20 @@ func mergeAdditionalRelations(s *schema.Schema, relations []AdditionalRelation) 
 		} else {
 			relation.Def = "Additional Relation"
 		}
-		relation.Table, err = s.FindTableByName(r.Table)
-		if err != nil {
-			return fmt.Errorf("failed to add relation: %w", err)
+
+		// Resolve both sides before attaching, so that a mismatched relation leaves no trace in the schema.
+		var childMismatches, parentMismatches []Mismatch
+		relation.Table, relation.Columns, childMismatches = findRelationColumns(s, r.Table, r.Columns)
+		relation.ParentTable, relation.ParentColumns, parentMismatches = findRelationColumns(s, r.ParentTable, r.ParentColumns)
+		if len(childMismatches) > 0 || len(parentMismatches) > 0 {
+			mismatches = append(mismatches, childMismatches...)
+			mismatches = append(mismatches, parentMismatches...)
+			continue
 		}
-		for _, c := range r.Columns {
-			column, err := relation.Table.FindColumnByName(c)
-			if err != nil {
-				return fmt.Errorf("failed to add relation: %w", err)
-			}
-			relation.Columns = append(relation.Columns, column)
+		for _, column := range relation.Columns {
 			column.ParentRelations = append(column.ParentRelations, relation)
 		}
-		relation.ParentTable, err = s.FindTableByName(r.ParentTable)
-		if err != nil {
-			return fmt.Errorf("failed to add relation: %w", err)
-		}
-		for _, c := range r.ParentColumns {
-			column, err := relation.ParentTable.FindColumnByName(c)
-			if err != nil {
-				return fmt.Errorf("failed to add relation: %w", err)
-			}
-			relation.ParentColumns = append(relation.ParentColumns, column)
+		for _, column := range relation.ParentColumns {
 			column.ChildRelations = append(column.ChildRelations, relation)
 		}
 
@@ -721,28 +723,50 @@ func mergeAdditionalRelations(s *schema.Schema, relations []AdditionalRelation) 
 				cr.Def = r.Def
 				cr.Cardinality, err = schema.ToCardinality(r.Cardinality)
 				if err != nil {
-					return fmt.Errorf("failed to add relation: %w", err)
+					return nil, fmt.Errorf("failed to add relation: %w", err)
 				}
 				cr.ParentCardinality, err = schema.ToCardinality(r.ParentCardinality)
 				if err != nil {
-					return fmt.Errorf("failed to add relation: %w", err)
+					return nil, fmt.Errorf("failed to add relation: %w", err)
 				}
 			}
 		} else {
 			s.Relations = append(s.Relations, relation)
 		}
 	}
-	return nil
+	return mismatches, nil
 }
 
-func mergeAdditionalComments(s *schema.Schema, comments []AdditionalComment) (err error) {
-	defer func() {
-		err = errors.WithStack(err)
-	}()
+func findRelationColumns(s *schema.Schema, tableName string, columnNames []string) (*schema.Table, []*schema.Column, []Mismatch) {
+	table, err := s.FindTableByName(tableName)
+	if err != nil {
+		return nil, nil, []Mismatch{{MismatchSectionRelations, MismatchKindTable, tableName, tableName}}
+	}
+	var (
+		columns    []*schema.Column
+		mismatches []Mismatch
+	)
+	for _, name := range columnNames {
+		column, err := table.FindColumnByName(name)
+		if err != nil {
+			mismatches = append(mismatches, Mismatch{MismatchSectionRelations, MismatchKindColumn, tableName, name})
+			continue
+		}
+		columns = append(columns, column)
+	}
+	return table, columns, mismatches
+}
+
+func mergeAdditionalComments(s *schema.Schema, comments []AdditionalComment) []Mismatch {
+	var mismatches []Mismatch
 	for _, c := range comments {
+		notFound := func(kind MismatchKind, name string) {
+			mismatches = append(mismatches, Mismatch{MismatchSectionComments, kind, c.Table, name})
+		}
 		table, err := s.FindTableByName(c.Table)
 		if err != nil {
-			return fmt.Errorf("failed to add table comment: %w", err)
+			notFound(MismatchKindTable, c.Table)
+			continue
 		}
 		if c.TableComment != "" {
 			table.Comment = c.TableComment
@@ -752,45 +776,50 @@ func mergeAdditionalComments(s *schema.Schema, comments []AdditionalComment) (er
 				table.Labels = table.Labels.Merge(l)
 			}
 		}
-		for c, comment := range c.ColumnComments {
-			column, err := table.FindColumnByName(c)
+		for _, name := range slices.Sorted(maps.Keys(c.ColumnComments)) {
+			column, err := table.FindColumnByName(name)
 			if err != nil {
-				return fmt.Errorf("failed to add column comment: %w", err)
+				notFound(MismatchKindColumn, name)
+				continue
 			}
-			column.Comment = comment
+			column.Comment = c.ColumnComments[name]
 		}
-		for c, labels := range c.ColumnLabels {
-			column, err := table.FindColumnByName(c)
+		for _, name := range slices.Sorted(maps.Keys(c.ColumnLabels)) {
+			column, err := table.FindColumnByName(name)
 			if err != nil {
-				return fmt.Errorf("failed to add column comment: %w", err)
+				notFound(MismatchKindColumn, name)
+				continue
 			}
-			for _, l := range labels {
+			for _, l := range c.ColumnLabels[name] {
 				column.Labels = column.Labels.Merge(l)
 			}
 		}
-		for i, comment := range c.IndexComments {
-			index, err := table.FindIndexByName(i)
+		for _, name := range slices.Sorted(maps.Keys(c.IndexComments)) {
+			index, err := table.FindIndexByName(name)
 			if err != nil {
-				return fmt.Errorf("failed to add index comment: %w", err)
+				notFound(MismatchKindIndex, name)
+				continue
 			}
-			index.Comment = comment
+			index.Comment = c.IndexComments[name]
 		}
-		for c, comment := range c.ConstraintComments {
-			constraint, err := table.FindConstraintByName(c)
+		for _, name := range slices.Sorted(maps.Keys(c.ConstraintComments)) {
+			constraint, err := table.FindConstraintByName(name)
 			if err != nil {
-				return fmt.Errorf("failed to add constraint comment: %w", err)
+				notFound(MismatchKindConstraint, name)
+				continue
 			}
-			constraint.Comment = comment
+			constraint.Comment = c.ConstraintComments[name]
 		}
-		for t, comment := range c.TriggerComments {
-			trigger, err := table.FindTriggerByName(t)
+		for _, name := range slices.Sorted(maps.Keys(c.TriggerComments)) {
+			trigger, err := table.FindTriggerByName(name)
 			if err != nil {
-				return fmt.Errorf("failed to add trigger comment: %w", err)
+				notFound(MismatchKindTrigger, name)
+				continue
 			}
-			trigger.Comment = comment
+			trigger.Comment = c.TriggerComments[name]
 		}
 	}
-	return nil
+	return mismatches
 }
 
 func mergeDetectedRelations(s *schema.Schema, strategy *NamingStrategy) {
