@@ -1081,10 +1081,15 @@ func escapeCell(text string, isDef bool) string {
 	for i := 0; i < len(text); {
 		switch {
 		case text[i] == '\\' && i+1 < len(text) && strings.IndexByte(asciiPunct, text[i+1]) >= 0:
-			// The punctuation was escaped by this backslash, so keep it escaped
-			// after the backslash itself is doubled.
-			if isDef {
+			switch {
+			case isDef:
+				// The punctuation was escaped by this backslash, so keep it escaped
+				// after the backslash itself is doubled.
 				replace(i, `\\\`+text[i+1:i+2], i+2)
+			case text[i+1] == '<' || text[i+1] == '>':
+				// Escaping again would turn the backslash into a literal one and
+				// let the bracket open raw HTML.
+				replace(i, text[i:i+2], i+2)
 			}
 			i += 2
 		case isDef && isAutolinkTrigger(text, i) && strings.ContainsAny(tokenAround(text, i), "\\`<>"):

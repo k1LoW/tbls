@@ -62,6 +62,8 @@ func TestEscapeComment(t *testing.T) {
 		{"backtick in a URL inside a bracket", "[https://example.com/`a> `<b>`", "[https://example.com/`a\\> `\\<b\\>`"},
 		{"backtick in a link title", "[a](/x \"`\") <b>B</b>` end", "[a](/x \"`\") \\<b\\>B\\</b\\>` end"},
 		{"code span after a link", "[a](/x) `<b>`", "[a](/x) `<b>`"},
+		{"escaped angle brackets are kept", `\<b t=y\>z`, `\<b t=y\>z`},
+		{"escaped angle bracket before a code span", "\\<span title=\"`\">x\\</span>`", "\\<span title=\"`\">x\\</span>`"},
 		{"multibyte text", "条件 `a < b` は <必須>", "条件 `a < b` は \\<必須\\>"},
 	}
 	for _, tt := range tests {
