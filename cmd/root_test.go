@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/k1LoW/tbls/version"
 )
 
 // An unrecognized flag or command has to be reported as an error, so that tbls exits
@@ -86,6 +88,8 @@ func TestRootRunEPassesConfigToSubcommandWithoutSchema(t *testing.T) {
 		t.Setenv(k, "")
 		os.Unsetenv(k) //nolint:errcheck
 	}
+	// A value left in the shell must not hide the version of the running tbls.
+	t.Setenv("TBLS_VERSION", "0.0.0")
 	buf := &bytes.Buffer{}
 	rootCmd.SetOut(buf)
 	rootCmd.SetErr(buf)
@@ -107,6 +111,9 @@ func TestRootRunEPassesConfigToSubcommandWithoutSchema(t *testing.T) {
 		if k, v, ok := strings.Cut(l, "="); ok && strings.HasPrefix(k, "TBLS_") {
 			got[k] = v
 		}
+	}
+	if got["TBLS_VERSION"] != version.Version {
+		t.Errorf("TBLS_VERSION: got %q, want %q", got["TBLS_VERSION"], version.Version)
 	}
 	if got["TBLS_DSN"] != dsn {
 		t.Errorf("TBLS_DSN: got %q, want %q", got["TBLS_DSN"], dsn)
