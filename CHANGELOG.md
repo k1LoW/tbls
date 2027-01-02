@@ -1,5 +1,19 @@
 # Changelog
 
+## [v1.99.0](https://github.com/k1LoW/tbls/compare/v1.98.0...v1.99.0) - 2027-01-02
+
+### New Features 🎉
+- feat: report all mismatches between the config and the data source by @k1LoW in https://github.com/k1LoW/tbls/pull/941
+- feat: pass TBLS_VERSION to external subcommands by @k1LoW in https://github.com/k1LoW/tbls/pull/940
+### Fix bug 🐛
+- fix(mermaid): escape column names that break the ER diagram by @Neaj-Morshad-101 in https://github.com/k1LoW/tbls/pull/930
+- fix: use the table comment placeholder in generated config by @draarivpatel-ui in https://github.com/k1LoW/tbls/pull/931
+- fix(md): escape definitions and comments in table rows as written by @k1LoW in https://github.com/k1LoW/tbls/pull/942
+### Other Changes
+- chore(deps): bump golang.org/x/text from 0.34.0 to 0.39.0 in /scripts/jsonschema by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/935
+- chore(deps): bump the dependencies group with 14 updates by @dependabot[bot] in https://github.com/k1LoW/tbls/pull/934
+- fix(md): escape pipes in definition rows by @draarivpatel-ui in https://github.com/k1LoW/tbls/pull/929
+
 ## [v1.98.0](https://github.com/k1LoW/tbls/compare/v1.97.0...v1.98.0) - 2026-12-23
 
 ### New Features 🎉
