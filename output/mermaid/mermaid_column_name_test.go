@@ -123,11 +123,39 @@ func TestOutputTableNames(t *testing.T) {
 }
 
 // A definition can contain a table name, and Mermaid drops the whole relation if it reads a direction statement there.
+// Its preprocessing of "style" lines can also break the entity codes in a definition that has ":".
 func TestOutputRelationDefinitions(t *testing.T) {
-	const def = `FOREIGN KEY (t_id) REFERENCES "direction TB" (id)`
-	assertOutputLines(t, "direction TB", []*schema.Column{{Name: "id", Type: "text"}}, def, []string{
-		`"child" }o--|| "direction#32;TB" : "FOREIGN KEY (t_id) REFERENCES #quot;direction#32;TB#quot; (id)"`,
-	})
+	tests := []struct {
+		name      string
+		tableName string
+		def       string
+		wantTable string
+		wantDef   string
+	}{
+		{
+			"direction statement", "direction TB", `REFERENCES "direction TB" (id)`,
+			"direction#32;TB", "REFERENCES #quot;direction#32;TB#quot; (id)",
+		},
+		{
+			"style and direction", "style:direction TB", `REFERENCES "style:direction TB"(id)`,
+			"style#58;direction#32;TB", "REFERENCES #quot;style#58;direction#32;TB#quot;(id)",
+		},
+		{
+			"style and double quotes", "style:a", `REFERENCES "style:a"(id)`,
+			"style:a", "REFERENCES #quot;style#58;a#quot;(id)",
+		},
+		{
+			"colon without an entity code", "t", "REFERENCES style:a(id)",
+			"t", "REFERENCES style:a(id)",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertOutputLines(t, tt.tableName, []*schema.Column{{Name: "id", Type: "text"}}, tt.def, []string{
+				`"child" }o--|| "` + tt.wantTable + `" : "` + tt.wantDef + `"`,
+			})
+		})
+	}
 }
 
 // assertOutputLines checks that every template block that prints the table contains the whole lines.

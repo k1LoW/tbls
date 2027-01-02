@@ -64,11 +64,17 @@ func escapeMermaidTable(name string) string {
 }
 
 // The space after "direction" is written as an entity code, which is displayed as the space itself.
+// ":" is written as one too in a text that has "#", for the same reason as escapeMermaidTableColonRe.
+// A definition can have "#" without a direction statement, because double quotes in it are written as "#quot;".
 func escapeMermaidDirection(text string) string {
-	return mermaidDirectionRe.ReplaceAllStringFunc(text, func(s string) string {
+	text = mermaidDirectionRe.ReplaceAllStringFunc(text, func(s string) string {
 		m := mermaidDirectionRe.FindStringSubmatch(s)
 		return m[1] + mermaidEntityCode(m[2]) + m[3]
 	})
+	if !strings.Contains(text, "#") {
+		return text
+	}
+	return strings.ReplaceAll(text, ":", mermaidEntityCode(":"))
 }
 
 // mermaidEntityCode returns the entity code of the first character of c.
