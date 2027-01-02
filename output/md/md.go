@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"text/template"
@@ -33,6 +34,17 @@ var mdDefEscRep = strings.NewReplacer(`\`, `\\`, `|`, `\|`, "<", `\<`, ">", `\>`
 // Only the pipe is escaped, because GFM resolves `\|` before it parses inlines
 // and shows any other backslash in a code span literally.
 var mdCodeEscRep = strings.NewReplacer(`|`, `\|`)
+
+var (
+	mdURLSchemeRe = regexp.MustCompile(`(^|[ \t\r\n(<'"=])https?$`)
+	mdURLHostRe   = regexp.MustCompile(`^://[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*/`)
+)
+
+const (
+	// Only ASCII spaces end an autolink on GitHub.
+	asciiSpace = " \t\n\v\f\r"
+	asciiPunct = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+)
 
 var _ output.Output = &Md{}
 
@@ -1037,41 +1049,118 @@ func outputExists(s *schema.Schema, path string) bool {
 
 // escapeDef escapes a definition for a table cell so that it is shown as written.
 func escapeDef(def string) string {
-	return escapeCell(def, mdDefEscRep, false)
+	return escapeCell(def, true)
 }
 
 // escapeComment escapes a comment for a table cell. Backslashes are kept as is,
 // because a comment may contain Markdown escapes on purpose.
 func escapeComment(comment string) string {
-	return escapeCell(comment, mdEscRep, true)
+	return escapeCell(comment, false)
 }
 
-// escapeCell applies textRep outside code spans and mdCodeEscRep inside them.
-// backslashEscapes tells whether a backslash in text still escapes the next
-// character after textRep is applied, so that "\`" does not open a code span.
-func escapeCell(text string, textRep *strings.Replacer, backslashEscapes bool) string {
+// escapeCell escapes text for a table cell, leaving everything but pipes as is
+// inside code spans. isDef tells that text is not Markdown.
+//
+// Leaving "<" unescaped in something GitHub does not read as a code span lets
+// raw HTML through. So once a backtick may belong to a link, no more code spans
+// are looked for, instead of predicting how GitHub pairs the rest.
+func escapeCell(text string, isDef bool) string {
+	textRep := mdEscRep
+	if isDef {
+		textRep = mdDefEscRep
+	}
 	var b strings.Builder
 	start := 0
+	// replace writes the pending text up to i, then s instead of text[i:next].
+	replace := func(i int, s string, next int) {
+		b.WriteString(textRep.Replace(text[start:i]))
+		b.WriteString(s)
+		start = next
+	}
+	findSpans := true
 	for i := 0; i < len(text); {
 		switch {
-		case backslashEscapes && text[i] == '\\':
+		case text[i] == '\\' && i+1 < len(text) && strings.IndexByte(asciiPunct, text[i+1]) >= 0:
+			// The punctuation was escaped by this backslash, so keep it escaped
+			// after the backslash itself is doubled.
+			if isDef {
+				replace(i, `\\\`+text[i+1:i+2], i+2)
+			}
+			i += 2
+		case isDef && isAutolinkTrigger(text, i) && strings.ContainsAny(tokenAround(text, i), "\\`<>"):
+			// GitHub keeps backslashes in an autolink literal, so prevent the link.
+			replace(i, `\`, i)
+			i++
+		case !isDef && findSpans && isAutolinkTrigger(text, i):
+			end := i + strings.IndexAny(text[i:]+" ", asciiSpace+"<")
+			switch {
+			case !strings.Contains(text[i:end], "`"):
+				i++
+			case isSurelyAutolink(text, i):
+				i = end
+			default:
+				findSpans = false
+			}
+		case strings.HasPrefix(text[i:], "](") && linkTailMayHoldBacktick(text[i+2:]):
+			findSpans = false
 			i += 2
 		case text[i] == '`':
 			n := backtickRunLen(text[i:])
-			end := codeSpanEnd(text, i+n, n)
-			if end < 0 {
-				i += n
-				continue
+			end := -1
+			if findSpans {
+				end = codeSpanEnd(text, i+n, n)
 			}
-			b.WriteString(textRep.Replace(text[start:i]))
-			b.WriteString(mdCodeEscRep.Replace(text[i:end]))
-			i, start = end, end
+			switch {
+			case end >= 0:
+				replace(i, mdCodeEscRep.Replace(text[i:end]), end)
+				i = end
+			case !findSpans && isDef:
+				replace(i, strings.Repeat("\\`", n), i+n)
+				i += n
+			default:
+				i += n
+			}
 		default:
 			i++
 		}
 	}
 	b.WriteString(textRep.Replace(text[start:]))
 	return b.String()
+}
+
+// isAutolinkTrigger reports whether text[i] is the ":" of "://" or the "." of "www.".
+func isAutolinkTrigger(text string, i int) bool {
+	return strings.HasPrefix(text[i:], "://") || (text[i] == '.' && i >= 3 && strings.EqualFold(text[i-3:i], "www"))
+}
+
+// isSurelyAutolink reports whether GitHub certainly links the URL whose ":" is
+// at i. It is narrower than what GitHub links on purpose, and gives up on any
+// "[" because GitHub does not link inside brackets.
+func isSurelyAutolink(text string, i int) bool {
+	return !strings.Contains(text[:i], "[") && mdURLSchemeRe.MatchString(text[:i]) && mdURLHostRe.MatchString(text[i:])
+}
+
+// linkTailMayHoldBacktick reports whether the text following "](" may be a link
+// destination or title that contains a backtick.
+func linkTailMayHoldBacktick(tail string) bool {
+	for i := 0; i < len(tail); i++ {
+		switch tail[i] {
+		case '\\':
+			i++
+		case ')':
+			return false
+		case '`', '"', '\'', '(':
+			return true
+		}
+	}
+	return false
+}
+
+// tokenAround returns the run of non-space characters that contains text[i].
+func tokenAround(text string, i int) string {
+	start := strings.LastIndexAny(text[:i], asciiSpace) + 1
+	end := i + strings.IndexAny(text[i:]+" ", asciiSpace)
+	return text[start:end]
 }
 
 // codeSpanEnd returns the index just after the first run of exactly n backticks

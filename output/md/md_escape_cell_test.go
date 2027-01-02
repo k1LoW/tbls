@@ -16,11 +16,21 @@ func TestEscapeDef(t *testing.T) {
 	}{
 		{"no special character", "PRIMARY KEY (id)", "PRIMARY KEY (id)"},
 		{"backslash before pipe", `x ~ '\|'`, `x ~ '\\\|'`},
-		{"backslash before other characters", `x ~ '^\d+\.\<a\>$'`, `x ~ '^\\d+\\.\\\<a\\\>$'`},
+		{"backslash before other characters", `x ~ '^\d+\.\<a\>$'`, `x ~ '^\\d+\\\.\\\<a\\\>$'`},
 		{"consecutive backslashes", `a\\b`, `a\\\\b`},
 		{"trailing backslash", `end\`, `end\\`},
 		{"code span keeps backslash", "CHECK (`a\\b` <> '\\|')", "CHECK (`a\\b` \\<\\> '\\\\\\|')"},
-		{"backslash does not hide a code span", "a \\`x<y` z>w", "a \\\\`x<y` z\\>w"},
+		{"escaped backtick does not open a code span", "a \\`x<y` z>w", "a \\\\\\`x\\<y` z\\>w"},
+		{"escaped underscore", `'\_tmp\_%'`, `'\\\_tmp\\\_%'`},
+		{"escaped asterisk", `'^\*a\*$'`, `'^\\\*a\\\*$'`},
+		{"escaped bracket", `'\[a](b)'`, `'\\\[a](b)'`},
+		{"escaped tilde", `'\~a\~'`, `'\\\~a\\\~'`},
+		{"escaped backticks", "'\\`<\\`'", "'\\\\\\`\\<\\\\\\`'"},
+		{"backslashes in a URL", `'^https://example\.com/\d+$'`, `'^https\://example\\\.com/\\d+$'`},
+		{"backslashes in a www URL", `'www.example.com/\d+'`, `'www\.example.com/\\d+'`},
+		{"backtick in a URL", "https://example.com/users/`<id>`", "https\\://example.com/users/`<id>`"},
+		{"URL without special characters", "'https://example.com/a'", "'https://example.com/a'"},
+		{"backtick in a link title", "[a](/x \"`\") <b>B</b>` end", "[a](/x \"\\`\") \\<b\\>B\\</b\\>\\` end"},
 		{"unclosed backtick", "lone ` a\\b <c>", "lone ` a\\\\b \\<c\\>"},
 	}
 	for _, tt := range tests {
@@ -46,6 +56,12 @@ func TestEscapeComment(t *testing.T) {
 		{"unclosed backtick", "lone ` <c>", "lone ` \\<c\\>"},
 		{"backticks of different length", "``a<b`", "``a\\<b`"},
 		{"backslash is kept", `\*not emphasis\*`, `\*not emphasis\*`},
+		{"backtick in a URL", "GET https://example.com/`<b>`x y", "GET https://example.com/`\\<b\\>`x y"},
+		{"code span after a URL with a backtick", "<https://example.com/`a> `<b>`", "\\<https://example.com/`a\\> `<b>`"},
+		{"backtick in a www URL", "see www.example.com/`<id>`", "see www.example.com/`\\<id\\>`"},
+		{"backtick in a URL inside a bracket", "[https://example.com/`a> `<b>`", "[https://example.com/`a\\> `\\<b\\>`"},
+		{"backtick in a link title", "[a](/x \"`\") <b>B</b>` end", "[a](/x \"`\") \\<b\\>B\\</b\\>` end"},
+		{"code span after a link", "[a](/x) `<b>`", "[a](/x) `<b>`"},
 		{"multibyte text", "条件 `a < b` は <必須>", "条件 `a < b` は \\<必須\\>"},
 	}
 	for _, tt := range tests {
