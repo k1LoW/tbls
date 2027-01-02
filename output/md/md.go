@@ -1097,7 +1097,7 @@ func escapeCell(text string, isDef bool) string {
 			replace(i, `\`, i)
 			i++
 		case !isDef && findSpans && isAutolinkTrigger(text, i):
-			end := i + strings.IndexAny(text[i:]+" ", asciiSpace+"<")
+			end := indexAnyFrom(text, i, asciiSpace+"<")
 			switch {
 			case !strings.Contains(text[i:end], "`"):
 				i++
@@ -1164,8 +1164,16 @@ func linkTailMayHoldBacktick(tail string) bool {
 // tokenAround returns the run of non-space characters that contains text[i].
 func tokenAround(text string, i int) string {
 	start := strings.LastIndexAny(text[:i], asciiSpace) + 1
-	end := i + strings.IndexAny(text[i:]+" ", asciiSpace)
-	return text[start:end]
+	return text[start:indexAnyFrom(text, i, asciiSpace)]
+}
+
+// indexAnyFrom returns the index of the first of chars at or after from, or
+// len(text) if there is none.
+func indexAnyFrom(text string, from int, chars string) int {
+	if n := strings.IndexAny(text[from:], chars); n >= 0 {
+		return from + n
+	}
+	return len(text)
 }
 
 // codeSpanEnd returns the index just after the first run of exactly n backticks
