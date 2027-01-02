@@ -256,7 +256,7 @@ $ tbls doc --rm-dist
 
 ### Lint a database
 
-Add linting rule to `.tbls.yml` following
+Enable the [lint rules](#lint) you want to run in `.tbls.yml`.
 
 ```yaml
 # .tbls.yml
@@ -812,7 +812,30 @@ See the [Personalized Templates](#personalized-templates) section below.
 
 ### Lint
 
-`tbls lint` work as linter for database.
+[`tbls lint`](#lint-a-database) checks your schema against the [rules](config/lint.go) you enable in `.tbls.yml`.
+The rules come from the maintainer's development experience. Choose the ones that fit your project's conventions.
+For example, if you track when rows change, use `requireColumns` to check for `created` and `updated` columns.
+
+| Rule | What it reports |
+| --- | --- |
+| `requireTableComment` | Tables without a [comment](#comments). |
+| `requireColumnComment` | Columns without a comment. |
+| `requireIndexComment` | Indexes without a comment. |
+| `requireConstraintComment` | Constraints without a comment. |
+| `requireTriggerComment` | Triggers without a comment. |
+| `requireTableLabels` | Tables without [labels](#labels). |
+| `unrelatedTable` | Tables that appear on neither side of a [relation](#relations). |
+| `columnCount` | Tables with more than `max` columns. |
+| `requireColumns` | Tables missing a column listed in `columns`. |
+| `duplicateRelations` | Repeated relations between the same child and parent tables with the same sets of columns on each side. |
+| `requireForeignKeyIndex` | Foreign key columns missing from every index on the referencing table. Each column is checked separately. |
+| `labelStyleBigQuery` | Database and table labels that do not follow the BigQuery `key:value` format. |
+| `requireViewpoints` | Tables missing from all [viewpoints](#viewpoints). |
+
+The comment rules, `requireTableLabels` and `unrelatedTable` support `allOrNothing: true`.
+With this setting, a rule warns only when some items pass the check and others fail.
+For example, `requireColumnComment` allows a schema with no column comments, but a single comment makes the rule check for missing comments across all tables.
+[Excluded tables](#filter-tables) and columns do not count.
 
 ```yaml
 # .tbls.yml
