@@ -3,6 +3,7 @@ package mermaid
 import (
 	"bytes"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,42 +35,115 @@ func TestOutputColumnNames(t *testing.T) {
 		{"uk", "_uk"},
 		{"PK", "_PK"},
 		{"fk-id", "_fk-id"},
+		{"", "_"},
+		{"\u3000a", "_a"},
+		{"\u3000", "_"},
+		{"\u30002a", "_2a"},
+		{"\u3000pk", "_pk"},
+		{"\u00a0a", "_a"},
+		{"\u2003a", "_a"},
+		{"\u2028a", "_a"},
+		{"\ufeffa", "_a"},
+		{"a\u3000b", "a\u3000b"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			col := &schema.Column{Name: tt.name, Type: "text"}
 			// a column without a type, which SQLite allows, needs a placeholder
-			parent := &schema.Table{Name: "t", Columns: []*schema.Column{col, {Name: "untyped"}}}
-			child := &schema.Table{Name: "c", Columns: []*schema.Column{{Name: "t_id", Type: "text"}}}
-			s := &schema.Schema{Name: "s", Tables: []*schema.Table{parent, child}, Relations: []*schema.Relation{
-				{Table: child, Columns: child.Columns, ParentTable: parent, ParentColumns: []*schema.Column{col}},
-			}}
-			if err := s.Repair(); err != nil {
-				t.Fatal(err)
-			}
-			c, err := config.New()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := c.LoadConfigFile(""); err != nil {
-				t.Fatal(err)
-			}
-			o := New(c)
-			for label, output := range map[string]func(io.Writer) error{
-				"schema":  func(wr io.Writer) error { return o.OutputSchema(wr, s) },
-				"table":   func(wr io.Writer) error { return o.OutputTable(wr, parent) },
-				"related": func(wr io.Writer) error { return o.OutputTable(wr, child) },
-			} {
-				got := &bytes.Buffer{}
-				if err := output(got); err != nil {
-					t.Fatal(err)
-				}
-				for _, want := range []string{"\n  text " + tt.want, "\n  _ untyped\n"} {
-					if !strings.Contains(got.String(), want) {
-						t.Errorf("%s output does not contain %q:\n%s", label, want, got.String())
-					}
-				}
-			}
+			assertOutputLines(t, "t", []*schema.Column{{Name: tt.name, Type: "text"}, {Name: "untyped"}},
+				[]string{"  text " + tt.want, "  _ untyped"})
 		})
+	}
+}
+
+func TestOutputColumnTypes(t *testing.T) {
+	tests := []struct {
+		typ  string
+		want string
+	}{
+		{"text", "text"},
+		{"varchar(255)", "varchar_255_"},
+		{"pk_type", "pk_type"},
+		{"", "_"},
+		{"2d_point", "_2d_point"},
+		{"-x", "_-x"},
+		{"pk", "_pk"},
+		{"fk", "_fk"},
+		{"UK", "_UK"},
+		{"pk-a", "_pk-a"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.typ, func(t *testing.T) {
+			assertOutputLines(t, "t", []*schema.Column{{Name: "id", Type: tt.typ}}, []string{"  " + tt.want + " id"})
+		})
+	}
+}
+
+func TestOutputTableNames(t *testing.T) {
+	tests := []struct {
+		name string
+		want string
+	}{
+		{"public.users", "public.users"},
+		{"order items", "order items"},
+		{"商品", "商品"},
+		{"a_b", "a_b"},
+		{"a%b", "a#37;b"},
+		{"100%", "100#37;"},
+		{`a\b`, "a#92;b"},
+		{`a"b`, "a#34;b"},
+		{"a\nb", "a#10;b"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertOutputLines(t, tt.name, []*schema.Column{{Name: "id", Type: "text"}}, []string{
+				`"` + tt.want + `" {`,
+				`"child" }o--|| "` + tt.want + `" : ""`,
+				`"` + tt.want + `" }o--|| "child" : ""`,
+			})
+		})
+	}
+}
+
+// assertOutputLines checks that every template block that prints the table contains the whole lines.
+func assertOutputLines(t *testing.T, tableName string, columns []*schema.Column, wants []string) {
+	t.Helper()
+	target := &schema.Table{Name: tableName, Columns: columns}
+	child := &schema.Table{Name: "child", Columns: []*schema.Column{{Name: "t_id", Type: "text"}}}
+	s := &schema.Schema{Name: "s", Tables: []*schema.Table{target, child}, Relations: []*schema.Relation{
+		{
+			Table: child, Columns: child.Columns, Cardinality: schema.ZeroOrMore,
+			ParentTable: target, ParentColumns: columns[:1], ParentCardinality: schema.ExactlyOne,
+		},
+		{
+			Table: target, Columns: columns[:1], Cardinality: schema.ZeroOrMore,
+			ParentTable: child, ParentColumns: child.Columns, ParentCardinality: schema.ExactlyOne,
+		},
+	}}
+	if err := s.Repair(); err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.LoadConfigFile(""); err != nil {
+		t.Fatal(err)
+	}
+	o := New(c)
+	for label, output := range map[string]func(io.Writer) error{
+		"schema":  func(wr io.Writer) error { return o.OutputSchema(wr, s) },
+		"table":   func(wr io.Writer) error { return o.OutputTable(wr, target) },
+		"related": func(wr io.Writer) error { return o.OutputTable(wr, child) },
+	} {
+		got := &bytes.Buffer{}
+		if err := output(got); err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(got.String(), "\n")
+		for _, want := range wants {
+			if !slices.Contains(lines, want) {
+				t.Errorf("%s output does not contain the line %q:\n%s", label, want, got.String())
+			}
+		}
 	}
 }

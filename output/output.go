@@ -20,19 +20,35 @@ type Output interface {
 
 var escapeMermaidRe = regexp.MustCompile(`[^a-zA-Z0-9_\-]`)
 
+// The attribute patterns follow the grammar of Mermaid 11.17.2 and 13.0.0.
+// Mermaid 11.4.1 also rejects non-ASCII characters, ".", ",", and "*" after the first character.
+// They are kept because replacing them would make names such as 商品名 unreadable.
 var (
 	// Characters Mermaid does not accept in an attribute name.
 	escapeMermaidNameRe = regexp.MustCompile(`[^a-zA-Z0-9_\-\[\]\(\)\*.,\x{00B5}\x{00C0}-\x{10FFFF}]`)
-	// Starts Mermaid does not accept: a disallowed first character, or a word it reads as a key (PK, FK, UK).
-	mermaidNamePrefixRe = regexp.MustCompile(`(?i)^(?:[^a-zA-Z_\*\x{00C0}-\x{10FFFF}]|(?:pk|fk|uk)\b)`)
+	// Mermaid skips leading Unicode spaces and reads what follows them as the start of the name.
+	mermaidLeadingSpaceRe = regexp.MustCompile(`^[\p{Z}\x{FEFF}]+`)
+	// An empty name, or a start Mermaid does not accept (a disallowed first character, or a word it reads as a key, which is PK, FK or UK).
+	mermaidNamePrefixRe = regexp.MustCompile(`(?i)^(?:$|[^a-zA-Z_\*\x{00C0}-\x{10FFFF}]|(?:pk|fk|uk)\b)`)
+	// Characters that Mermaid 11.4.1, 11.17.2 and 13.0.0 do not accept in a quoted entity name.
+	// U+0008 and U+000B are rejected too, but are left out because SVG has no valid character reference for them.
+	escapeMermaidTableRe = regexp.MustCompile(`["%\\\r\n]`)
 )
 
 func escapeMermaidName(name string) string {
 	name = escapeMermaidNameRe.ReplaceAllString(name, "_")
+	name = mermaidLeadingSpaceRe.ReplaceAllString(name, "_")
 	if mermaidNamePrefixRe.MatchString(name) {
 		return "_" + name
 	}
 	return name
+}
+
+// Entity codes are used instead of "_" because Mermaid merges entities that have the same name.
+func escapeMermaidTable(name string) string {
+	return escapeMermaidTableRe.ReplaceAllStringFunc(name, func(c string) string {
+		return fmt.Sprintf("#%d;", c[0])
+	})
 }
 
 func Funcs(d *dict.Dict) map[string]interface{} {
@@ -71,7 +87,8 @@ func Funcs(d *dict.Dict) map[string]interface{} {
 		"escape_mermaid": func(text string) string {
 			return escapeMermaidRe.ReplaceAllString(text, "_")
 		},
-		"escape_mermaid_name": escapeMermaidName,
+		"escape_mermaid_name":  escapeMermaidName,
+		"escape_mermaid_table": escapeMermaidTable,
 		"lcardi": func(c schema.Cardinality) string {
 			switch c {
 			case schema.ZeroOrOne:
