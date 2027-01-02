@@ -69,16 +69,16 @@ $ docker run --rm -v $PWD:/work -w /work ghcr.io/k1low/tbls doc postgres://dbuse
 **deb:**
 
 ```console
-$ export TBLS_VERSION=X.X.X
-$ curl -o tbls.deb -L https://github.com/k1LoW/tbls/releases/download/v$TBLS_VERSION/tbls_$TBLS_VERSION-1_amd64.deb
+$ VERSION=X.X.X
+$ curl -o tbls.deb -L https://github.com/k1LoW/tbls/releases/download/v$VERSION/tbls_$VERSION-1_amd64.deb
 $ dpkg -i tbls.deb
 ```
 
 **RPM:**
 
 ```console
-$ export TBLS_VERSION=X.X.X
-$ yum install https://github.com/k1LoW/tbls/releases/download/v$TBLS_VERSION/tbls_$TBLS_VERSION-1_amd64.rpm
+$ VERSION=X.X.X
+$ yum install https://github.com/k1LoW/tbls/releases/download/v$VERSION/tbls_$VERSION-1_amd64.rpm
 ```
 
 **Homebrew:**
@@ -1308,6 +1308,7 @@ tbls passes the following environment variables to the subcommand.
 
 | Name | Value |
 | --- | --- |
+| `TBLS_VERSION` | Version of tbls that runs the subcommand (e.g. `1.98.0`) |
 | `TBLS_DSN` | DSN of the data source |
 | `TBLS_CONFIG_PATH` | Path of the loaded config file. Empty if no config file is loaded |
 | `TBLS_SCHEMA` | Path of a temporary JSON file that holds the schema. It is removed when the subcommand exits |

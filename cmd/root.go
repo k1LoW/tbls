@@ -163,6 +163,7 @@ var rootCmd = &cobra.Command{
 			return err
 		}
 
+		envs = append(envs, fmt.Sprintf("TBLS_VERSION=%s", version.Version))
 		envs = append(envs, fmt.Sprintf("TBLS_DSN=%s", cfg.DSN.URL))
 		envs = append(envs, fmt.Sprintf("TBLS_CONFIG_PATH=%s", cfg.Path))
 
