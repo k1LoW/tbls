@@ -3,7 +3,7 @@ erDiagram
 {{- $sd := .showDef -}}
 {{- range $j, $r := .Schema.Relations }}
 {{- if $r.HideForER }}{{ continue }}{{ end }}
-"{{ $r.Table.Name | escape_mermaid_table }}" {{ $r.Cardinality | lcardi }}--{{ $r.ParentCardinality | rcardi }} "{{ $r.ParentTable.Name | escape_mermaid_table }}" : "{{ if $sd }}{{ $r.Def | escape_nl | escape_double_quote }}{{ end }}"
+"{{ $r.Table.Name | escape_mermaid_table }}" {{ $r.Cardinality | lcardi }}--{{ $r.ParentCardinality | rcardi }} "{{ $r.ParentTable.Name | escape_mermaid_table }}" : "{{ if $sd }}{{ $r.Def | escape_nl | escape_double_quote | escape_mermaid_direction }}{{ end }}"
 {{- end }}
 {{ range $i, $t := .Schema.Tables }}
 "{{ $t.Name | escape_mermaid_table }}" {

@@ -49,7 +49,7 @@ func TestOutputColumnNames(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// a column without a type, which SQLite allows, needs a placeholder
-			assertOutputLines(t, "t", []*schema.Column{{Name: tt.name, Type: "text"}, {Name: "untyped"}},
+			assertOutputLines(t, "t", []*schema.Column{{Name: tt.name, Type: "text"}, {Name: "untyped"}}, "",
 				[]string{"  text " + tt.want, "  _ untyped"})
 		})
 	}
@@ -73,7 +73,7 @@ func TestOutputColumnTypes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.typ, func(t *testing.T) {
-			assertOutputLines(t, "t", []*schema.Column{{Name: "id", Type: tt.typ}}, []string{"  " + tt.want + " id"})
+			assertOutputLines(t, "t", []*schema.Column{{Name: "id", Type: tt.typ}}, "", []string{"  " + tt.want + " id"})
 		})
 	}
 }
@@ -99,10 +99,21 @@ func TestOutputTableNames(t *testing.T) {
 		{"style:a", "style:a"},
 		{"db:100%", "db#58;100#37;"},
 		{"style:a%b", "style#58;a#37;b"},
+		// the characters of the placeholders Mermaid uses, which would end up as the same name as "a%"
+		{"aﬂ°°37¶ß", "a#64258;°°37#182;ß"},
+		// read as a direction statement
+		{"direction TB", "direction#32;TB"},
+		{"direction BT", "direction#32;BT"},
+		{"direction RL", "direction#32;RL"},
+		{"xdirection  lr_x", "xdirection#32; lr_x"},
+		{"direction\tTB", "direction#9;TB"},
+		{"direction\u3000TB", "direction#12288;TB"},
+		{"style:direction TB", "style#58;direction#32;TB"},
+		{"direction TD", "direction TD"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assertOutputLines(t, tt.name, []*schema.Column{{Name: "id", Type: "text"}}, []string{
+			assertOutputLines(t, tt.name, []*schema.Column{{Name: "id", Type: "text"}}, "", []string{
 				`"` + tt.want + `" {`,
 				`"child" }o--|| "` + tt.want + `" : ""`,
 				`"` + tt.want + `" }o--|| "child" : ""`,
@@ -111,15 +122,23 @@ func TestOutputTableNames(t *testing.T) {
 	}
 }
 
+// A definition can contain a table name, and Mermaid drops the whole relation if it reads a direction statement there.
+func TestOutputRelationDefinitions(t *testing.T) {
+	const def = `FOREIGN KEY (t_id) REFERENCES "direction TB" (id)`
+	assertOutputLines(t, "direction TB", []*schema.Column{{Name: "id", Type: "text"}}, def, []string{
+		`"child" }o--|| "direction#32;TB" : "FOREIGN KEY (t_id) REFERENCES #quot;direction#32;TB#quot; (id)"`,
+	})
+}
+
 // assertOutputLines checks that every template block that prints the table contains the whole lines.
-func assertOutputLines(t *testing.T, tableName string, columns []*schema.Column, wants []string) {
+func assertOutputLines(t *testing.T, tableName string, columns []*schema.Column, def string, wants []string) {
 	t.Helper()
 	target := &schema.Table{Name: tableName, Columns: columns}
 	child := &schema.Table{Name: "child", Columns: []*schema.Column{{Name: "t_id", Type: "text"}}}
 	s := &schema.Schema{Name: "s", Tables: []*schema.Table{target, child}, Relations: []*schema.Relation{
 		{
 			Table: child, Columns: child.Columns, Cardinality: schema.ZeroOrMore,
-			ParentTable: target, ParentColumns: columns[:1], ParentCardinality: schema.ExactlyOne,
+			ParentTable: target, ParentColumns: columns[:1], ParentCardinality: schema.ExactlyOne, Def: def,
 		},
 		{
 			Table: target, Columns: columns[:1], Cardinality: schema.ZeroOrMore,

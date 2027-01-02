@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"text/template"
+	"unicode/utf8"
 
 	"github.com/k1LoW/tbls/dict"
 	"github.com/k1LoW/tbls/schema"
@@ -33,11 +34,15 @@ var (
 	mermaidNamePrefixRe = regexp.MustCompile(`(?i)^(?:$|[^a-zA-Z_\*\x{00C0}-\x{10FFFF}]|(?:pk|fk|uk)\b)`)
 	// Characters that Mermaid 11.4.1, 11.17.2 and 13.0.0 do not accept in a quoted entity name.
 	// U+0008 and U+000B are rejected too, but are left out because SVG has no valid character reference for them.
-	// "#" is accepted, but is escaped so that a name cannot be read as an entity code.
-	escapeMermaidTableRe = regexp.MustCompile(`["#%\\\r\n]`)
+	// "#", U+00B6 and U+FB02 are accepted, but are escaped so that a name cannot be read as an entity code.
+	// Mermaid uses the last two in the placeholders it puts in place of entity codes.
+	escapeMermaidTableRe = regexp.MustCompile(`["#%\\\r\n\x{00B6}\x{FB02}]`)
 	// ":" is escaped too in a name that gets an entity code. Before parsing, Mermaid drops the last ";"
 	// of a line that matches "style.*:\S*#.*;" or "classDef.*:\S*#.*;", which breaks the code.
-	escapeMermaidTableColonRe = regexp.MustCompile(`["#%:\\\r\n]`)
+	escapeMermaidTableColonRe = regexp.MustCompile(`["#%:\\\r\n\x{00B6}\x{FB02}]`)
+	// Mermaid 11.17.2 and 13.0.0 read "direction" followed by TB, BT, RL or LR as a direction statement,
+	// even inside quotes, and drop the rest of the line.
+	mermaidDirectionRe = regexp.MustCompile(`(?i)(direction)([\s\v\p{Z}\x{FEFF}])([\s\v\p{Z}\x{FEFF}]*(?:TB|BT|RL|LR))`)
 )
 
 func escapeMermaidName(name string) string {
@@ -51,12 +56,25 @@ func escapeMermaidName(name string) string {
 
 // Entity codes are used instead of "_" because Mermaid merges entities that have the same name.
 func escapeMermaidTable(name string) string {
-	if !escapeMermaidTableRe.MatchString(name) {
+	if !escapeMermaidTableRe.MatchString(name) && !mermaidDirectionRe.MatchString(name) {
 		return name
 	}
-	return escapeMermaidTableColonRe.ReplaceAllStringFunc(name, func(c string) string {
-		return fmt.Sprintf("#%d;", c[0])
+	name = escapeMermaidTableColonRe.ReplaceAllStringFunc(name, mermaidEntityCode)
+	return escapeMermaidDirection(name)
+}
+
+// The space after "direction" is written as an entity code, which is displayed as the space itself.
+func escapeMermaidDirection(text string) string {
+	return mermaidDirectionRe.ReplaceAllStringFunc(text, func(s string) string {
+		m := mermaidDirectionRe.FindStringSubmatch(s)
+		return m[1] + mermaidEntityCode(m[2]) + m[3]
 	})
+}
+
+// mermaidEntityCode returns the entity code of the first character of c.
+func mermaidEntityCode(c string) string {
+	r, _ := utf8.DecodeRuneInString(c)
+	return fmt.Sprintf("#%d;", r)
 }
 
 func Funcs(d *dict.Dict) map[string]interface{} {
@@ -95,8 +113,9 @@ func Funcs(d *dict.Dict) map[string]interface{} {
 		"escape_mermaid": func(text string) string {
 			return escapeMermaidRe.ReplaceAllString(text, "_")
 		},
-		"escape_mermaid_name":  escapeMermaidName,
-		"escape_mermaid_table": escapeMermaidTable,
+		"escape_mermaid_name":      escapeMermaidName,
+		"escape_mermaid_table":     escapeMermaidTable,
+		"escape_mermaid_direction": escapeMermaidDirection,
 		"lcardi": func(c schema.Cardinality) string {
 			switch c {
 			case schema.ZeroOrOne:
