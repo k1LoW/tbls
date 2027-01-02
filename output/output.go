@@ -21,7 +21,8 @@ type Output interface {
 var escapeMermaidRe = regexp.MustCompile(`[^a-zA-Z0-9_\-]`)
 
 // The attribute patterns follow the grammar of Mermaid 11.17.2 and 13.0.0.
-// Mermaid 11.4.1 also rejects non-ASCII characters, ".", ",", and "*" after the first character.
+// Mermaid 11.4.1 also does not accept non-ASCII characters, ".", ",", or "*" after the first character.
+// It splits a name at "*" or a Unicode space, so such a name can show up as wrong columns without an error.
 // They are kept because replacing them would make names such as 商品名 unreadable.
 var (
 	// Characters Mermaid does not accept in an attribute name.
@@ -32,7 +33,11 @@ var (
 	mermaidNamePrefixRe = regexp.MustCompile(`(?i)^(?:$|[^a-zA-Z_\*\x{00C0}-\x{10FFFF}]|(?:pk|fk|uk)\b)`)
 	// Characters that Mermaid 11.4.1, 11.17.2 and 13.0.0 do not accept in a quoted entity name.
 	// U+0008 and U+000B are rejected too, but are left out because SVG has no valid character reference for them.
-	escapeMermaidTableRe = regexp.MustCompile(`["%\\\r\n]`)
+	// "#" is accepted, but is escaped so that a name cannot be read as an entity code.
+	escapeMermaidTableRe = regexp.MustCompile(`["#%\\\r\n]`)
+	// ":" is escaped too in a name that gets an entity code. Before parsing, Mermaid drops the last ";"
+	// of a line that matches "style.*:\S*#.*;" or "classDef.*:\S*#.*;", which breaks the code.
+	escapeMermaidTableColonRe = regexp.MustCompile(`["#%:\\\r\n]`)
 )
 
 func escapeMermaidName(name string) string {
@@ -46,7 +51,10 @@ func escapeMermaidName(name string) string {
 
 // Entity codes are used instead of "_" because Mermaid merges entities that have the same name.
 func escapeMermaidTable(name string) string {
-	return escapeMermaidTableRe.ReplaceAllStringFunc(name, func(c string) string {
+	if !escapeMermaidTableRe.MatchString(name) {
+		return name
+	}
+	return escapeMermaidTableColonRe.ReplaceAllStringFunc(name, func(c string) string {
 		return fmt.Sprintf("#%d;", c[0])
 	})
 }

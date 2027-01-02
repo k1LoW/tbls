@@ -92,6 +92,13 @@ func TestOutputTableNames(t *testing.T) {
 		{`a\b`, "a#92;b"},
 		{`a"b`, "a#34;b"},
 		{"a\nb", "a#10;b"},
+		// "#" is escaped so that these do not end up as the same name as "a%b"
+		{"a#37;b", "a#35;37;b"},
+		{"a#b", "a#35;b"},
+		// ":" is kept unless the name gets an entity code
+		{"style:a", "style:a"},
+		{"db:100%", "db#58;100#37;"},
+		{"style:a%b", "style#58;a#37;b"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
