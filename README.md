@@ -45,6 +45,7 @@ Key features of `tbls` are:
   - [Expand environment variables](#expand-environment-variables)
   - [Output formats](#output-formats)
   - [Command arguments](#command-arguments)
+  - [External subcommands](#external-subcommands)
   - [Environment variables](#environment-variables)
 
 <br>
@@ -1298,6 +1299,25 @@ Flags:
 `tbls doc` also output schema data (`schema.json`) to same directory as the generated schema document.
 
 To disable output of schema data, set `disableOutputSchema:` to `true` in `.tbls.yml` file.
+
+## External subcommands
+
+If an executable with the pattern `tbls-*` is on the PATH, tbls can run it as a subcommand. For example, `tbls foo` runs `tbls-foo`.
+
+tbls passes the following environment variables to the subcommand.
+
+| Name | Value |
+| --- | --- |
+| `TBLS_DSN` | DSN of the data source |
+| `TBLS_CONFIG_PATH` | Path of the loaded config file. Empty if no config file is loaded |
+| `TBLS_SCHEMA` | Path of a temporary JSON file that holds the schema. It is removed when the subcommand exits |
+
+`TBLS_SCHEMA` is the schema of the data source with the config (`comments:`, `relations:`, etc) already merged. Where it comes from depends on whether `schema.json` exists in the [document path](#document-path).
+
+- If `schema.json` exists, tbls uses it without connecting to the data source. The schema and the merged config are those at the time `schema.json` was generated, so later changes to the data source or to `comments:` and `relations:` are not reflected until `tbls doc` is run again. Only the [table filters](#filter-tables) of the current config are applied.
+- If `schema.json` does not exist, tbls analyzes the data source and merges the current config.
+
+If the schema cannot be loaded, tbls prints a warning and runs the subcommand without setting `TBLS_SCHEMA`. A subcommand that needs the current config should read it from `TBLS_CONFIG_PATH`.
 
 ## Environment variables
 
