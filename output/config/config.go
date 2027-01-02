@@ -69,7 +69,7 @@ func (c *Config) OutputSchema(wr io.Writer, s *schema.Schema) error {
 					}
 				}
 			} else {
-				a.TableComment = NoColumnComment
+				a.TableComment = NoTableComment
 			}
 
 			for _, column := range table.Columns {
